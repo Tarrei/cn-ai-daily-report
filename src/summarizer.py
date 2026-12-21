@@ -230,7 +230,9 @@ def score_gemini_model(entry: dict[str, Any]) -> tuple[float, str]:
     return score, ",".join(reasons)
 
 
-def discover_and_rank_gemini_models(api_key: str) -> list[tuple[str, float, str]]:
+def discover_and_rank_gemini_models(
+    api_key: str,
+) -> tuple[list[tuple[str, float, str]], dict[str, int]]:
     """Query live Gemini /v1beta/models endpoint and rank eligible models."""
     headers = {"x-goog-api-key": api_key}
     raw_models: list[dict[str, Any]] = []
@@ -251,6 +253,7 @@ def discover_and_rank_gemini_models(api_key: str) -> list[tuple[str, float, str]
             break
 
     ranked: list[tuple[str, float, str]] = []
+    output_limits: dict[str, int] = {}
     seen: set[str] = set()
     for entry in raw_models:
         methods = entry.get("supportedGenerationMethods") or []
@@ -265,14 +268,28 @@ def discover_and_rank_gemini_models(api_key: str) -> list[tuple[str, float, str]
         seen.add(name)
         score, reason = score_gemini_model(entry)
         ranked.append((name, score, reason))
+        out_limit = int(entry.get("outputTokenLimit") or 0)
+        if out_limit > 0:
+            output_limits[name] = out_limit
 
     ranked.sort(key=lambda item: (item[1], item[0]), reverse=True)
-    return ranked
+    return ranked, output_limits
 
 
-def select_gemini_candidates(api_key: str, preferred_model: str = "auto") -> list[str]:
+def select_gemini_candidates(
+    api_key: str,
+    preferred_model: str = "auto",
+) -> list[str]:
     """Always query available Gemini models first, then build ranked candidate list."""
-    ranked = discover_and_rank_gemini_models(api_key)
+    candidates, _ = _select_gemini_candidates_with_limits(api_key, preferred_model)
+    return candidates
+
+
+def _select_gemini_candidates_with_limits(
+    api_key: str,
+    preferred_model: str = "auto",
+) -> tuple[list[str], dict[str, int]]:
+    ranked, output_limits = discover_and_rank_gemini_models(api_key)
     if ranked:
         preview = ", ".join(f"{name}({score:.1f}:{reason})" for name, score, reason in ranked[:8])
         logger.info("Discovered %d eligible Gemini models; top ranked: %s", len(ranked), preview)
@@ -302,7 +319,7 @@ def select_gemini_candidates(api_key: str, preferred_model: str = "auto") -> lis
             candidates.append(fallback)
 
     logger.info("Selected Gemini model priority order: %s", candidates[:6])
-    return candidates
+    return candidates, output_limits
 
 
 def call_gemini(
@@ -314,15 +331,21 @@ def call_gemini(
     enable_search: bool = True,
 ) -> tuple[str, str]:
     headers = {"x-goog-api-key": api_key}
+    models_to_try, output_limits = _select_gemini_candidates_with_limits(
+        api_key, preferred_model=model
+    )
 
     def _request_model(target_model: str, with_search: bool) -> dict[str, Any]:
         url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent"
+        # Reasoning models share maxOutputTokens between thinking and final text; give generous headroom
+        model_out_limit = output_limits.get(target_model, 32768)
+        max_output_tokens = min(max(model_out_limit, 16384), 65536)
         payload: dict[str, Any] = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
             "generationConfig": {
                 "temperature": 0.3,
-                "maxOutputTokens": 8192,
+                "maxOutputTokens": max_output_tokens,
             },
         }
         if with_search:
@@ -341,8 +364,6 @@ def call_gemini(
                 )
                 return _request_model(target_model, False)
             raise
-
-    models_to_try = select_gemini_candidates(api_key, preferred_model=model)
 
     data: dict[str, Any] | None = None
     used_model = ""
@@ -375,6 +396,17 @@ def call_gemini(
     candidates = data.get("candidates") or []
     if not candidates:
         raise RuntimeError(f"Gemini returned no candidates: {data}")
+
+    finish_reason = candidates[0].get("finishReason", "")
+    usage = data.get("usageMetadata") or {}
+    logger.info(
+        "Gemini response completed: model=%s, finishReason=%s, usage=%s",
+        used_model,
+        finish_reason,
+        usage,
+    )
+    if finish_reason == "MAX_TOKENS":
+        logger.warning("Gemini output hit MAX_TOKENS limit on model=%s", used_model)
 
     parts = candidates[0].get("content", {}).get("parts", [])
     text = "\n".join(
