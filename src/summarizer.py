@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import logging
 import os
+import re
 from collections import defaultdict
 from typing import Any
 
@@ -119,41 +120,188 @@ def infer_openai_model(base_url: str, explicit_model: str) -> str:
     return "gpt-4o-mini"
 
 
-DEFAULT_GEMINI_MODEL = "gemini-4-neon"
-GEMINI_FALLBACK_MODELS = [
+DEFAULT_GEMINI_MODEL = "auto"
+GEMINI_STATIC_FALLBACK_MODELS = [
     "gemini-4-neon",
-    "gemini-4-carbon",
     "gemini-4-hydrogen",
+    "gemini-4-carbon",
+    "gemini-3.5-flash",
     "gemini-3.5-flash-lite",
 ]
 
+EXCLUDED_GEMINI_KEYWORDS = (
+    "embedding",
+    "imagen",
+    "veo",
+    "tts",
+    "audio",
+    "live",
+    "robotics",
+    "computer-use",
+    "aqa",
+    "bisect",
+    "learnlm",
+    "gemma",
+    "nano",
+    "vision",
+    "image",
+    "deep-research",
+)
 
-def _discover_gemini_models(api_key: str) -> list[str]:
-    """Best-effort query of available Gemini generateContent models for 404 fallback."""
-    url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+
+def _parse_gemini_version(model_name: str) -> float:
+    match = re.search(r"gemini-(\d+(?:\.\d+)?)", model_name.lower())
+    if not match:
+        return 0.0
     try:
-        data = http_get_json(url, headers={"x-goog-api-key": api_key}, timeout=20)
-    except Exception as exc:
-        logger.warning("Failed to list Gemini models for fallback: %s", exc)
-        return []
+        return float(match.group(1))
+    except ValueError:
+        return 0.0
 
-    candidates: list[str] = []
-    for entry in data.get("models", []):
+
+def score_gemini_model(entry: dict[str, Any]) -> tuple[float, str]:
+    """Comprehensively score an eligible Gemini model for daily report generation.
+
+    Factors:
+    1. Generation / version number (e.g. Gemini 4 > 3.5 > 3.0 > 2.5)
+    2. Capability & efficiency tier (balanced frontier > heavy reasoning > fast/lite)
+    3. Release stability (GA > latest alias > preview > exp/experimental)
+    4. Input/output token limits from API metadata
+    """
+    name = (entry.get("name") or "").removeprefix("models/")
+    lower = name.lower()
+    version = _parse_gemini_version(lower)
+
+    score = version * 100.0
+    reasons = [f"v{version:g}"]
+
+    # Tier preference for daily multi-source news synthesis
+    if "neon" in lower:
+        score += 35.0
+        reasons.append("tier:neon")
+    elif "carbon" in lower:
+        score += 32.0
+        reasons.append("tier:carbon")
+    elif "hydrogen" in lower:
+        score += 28.0
+        reasons.append("tier:hydrogen")
+    elif "pro" in lower:
+        score += 26.0
+        reasons.append("tier:pro")
+    elif "flash-lite" in lower or "lite" in lower:
+        score += 18.0
+        reasons.append("tier:flash-lite")
+    elif "flash" in lower:
+        score += 24.0
+        reasons.append("tier:flash")
+    elif "argon" in lower:
+        score += 15.0
+        reasons.append("tier:argon")
+
+    # Stability preference
+    if "exp" in lower or "experimental" in lower:
+        score -= 18.0
+        reasons.append("exp")
+    elif "preview" in lower:
+        score -= 6.0
+        reasons.append("preview")
+    elif "latest" in lower:
+        score += 2.0
+        reasons.append("latest")
+    else:
+        score += 6.0
+        reasons.append("ga")
+
+    # Deprioritize pinned dated snapshots (e.g. -001, -05-20) when unpinned GA exists
+    if re.search(r"-\d{2}-\d{2}$|-\d{3}$", lower):
+        score -= 4.0
+        reasons.append("snapshot")
+
+    # Context & output capacity from live model metadata
+    input_limit = int(entry.get("inputTokenLimit") or 0)
+    output_limit = int(entry.get("outputTokenLimit") or 0)
+    if input_limit >= 1_000_000:
+        score += 8.0
+    elif input_limit >= 128_000:
+        score += 4.0
+    if output_limit >= 8192:
+        score += 4.0
+
+    return score, ",".join(reasons)
+
+
+def discover_and_rank_gemini_models(api_key: str) -> list[tuple[str, float, str]]:
+    """Query live Gemini /v1beta/models endpoint and rank eligible models."""
+    headers = {"x-goog-api-key": api_key}
+    raw_models: list[dict[str, Any]] = []
+    page_token = ""
+
+    for _ in range(5):
+        url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+        if page_token:
+            url += f"&pageToken={page_token}"
+        try:
+            data = http_get_json(url, headers=headers, timeout=20)
+        except Exception as exc:
+            logger.warning("Failed to list available Gemini models: %s", exc)
+            break
+        raw_models.extend(data.get("models") or [])
+        page_token = (data.get("nextPageToken") or "").strip()
+        if not page_token:
+            break
+
+    ranked: list[tuple[str, float, str]] = []
+    seen: set[str] = set()
+    for entry in raw_models:
         methods = entry.get("supportedGenerationMethods") or []
         if "generateContent" not in methods:
             continue
-        name = (entry.get("name") or "").removeprefix("models/")
-        if not name or "gemini" not in name.lower():
+        name = (entry.get("name") or "").removeprefix("models/").strip()
+        lower = name.lower()
+        if not name or "gemini" not in lower or name in seen:
             continue
-        if any(skip in name.lower() for skip in ("embedding", "imagen", "veo", "tts", "audio", "robotics")):
+        if any(skip in lower for skip in EXCLUDED_GEMINI_KEYWORDS):
             continue
-        candidates.append(name)
+        seen.add(name)
+        score, reason = score_gemini_model(entry)
+        ranked.append((name, score, reason))
 
-    # Prefer Gemini 4 models first, then flash models, sorted descending by name
-    candidates.sort(
-        key=lambda m: ("gemini-4" in m.lower(), "neon" in m.lower(), "flash" in m.lower(), m),
-        reverse=True,
-    )
+    ranked.sort(key=lambda item: (item[1], item[0]), reverse=True)
+    return ranked
+
+
+def select_gemini_candidates(api_key: str, preferred_model: str = "auto") -> list[str]:
+    """Always query available Gemini models first, then build ranked candidate list."""
+    ranked = discover_and_rank_gemini_models(api_key)
+    if ranked:
+        preview = ", ".join(f"{name}({score:.1f}:{reason})" for name, score, reason in ranked[:8])
+        logger.info("Discovered %d eligible Gemini models; top ranked: %s", len(ranked), preview)
+    else:
+        logger.warning("Dynamic Gemini model discovery returned 0 models; falling back to static list.")
+
+    candidates: list[str] = []
+    pref = (preferred_model or "").strip()
+    available_names = [name for name, _, _ in ranked]
+
+    # If user explicitly pinned a model (not 'auto'), prioritize it first if available (or if discovery failed)
+    if pref and pref.lower() != "auto":
+        if not available_names or pref in available_names:
+            candidates.append(pref)
+        else:
+            logger.warning(
+                "Configured GEMINI_MODEL=%s was not found in available models; using dynamically ranked models instead.",
+                pref,
+            )
+
+    for name in available_names:
+        if name not in candidates:
+            candidates.append(name)
+
+    for fallback in GEMINI_STATIC_FALLBACK_MODELS:
+        if fallback not in candidates:
+            candidates.append(fallback)
+
+    logger.info("Selected Gemini model priority order: %s", candidates[:6])
     return candidates
 
 
@@ -194,36 +342,34 @@ def call_gemini(
                 return _request_model(target_model, False)
             raise
 
-    models_to_try: list[str] = [model]
-    for fallback in GEMINI_FALLBACK_MODELS:
-        if fallback not in models_to_try:
-            models_to_try.append(fallback)
+    models_to_try = select_gemini_candidates(api_key, preferred_model=model)
 
     data: dict[str, Any] | None = None
-    used_model = model
-    last_404: HttpRequestError | None = None
-    tried: set[str] = set()
+    used_model = ""
+    last_err: Exception | None = None
 
-    for idx, candidate in enumerate(models_to_try):
-        tried.add(candidate)
+    for candidate in models_to_try[:8]:
+        logger.info("Attempting Gemini generation with model=%s (search=%s)", candidate, enable_search)
         try:
             data = _try_model(candidate)
             used_model = candidate
             break
         except HttpRequestError as exc:
-            if exc.status_code == 404:
-                last_404 = exc
-                logger.warning("Gemini model %s returned 404, trying fallback...", candidate)
-                if idx == len(models_to_try) - 1:
-                    for discovered in _discover_gemini_models(api_key):
-                        if discovered not in tried:
-                            models_to_try.append(discovered)
+            # Automatically fall back to next ranked model on unavailable/unentitled/rate-limited models
+            if exc.status_code in {403, 404, 429}:
+                last_err = exc
+                logger.warning(
+                    "Gemini model %s failed with HTTP %d, switching to next ranked model: %s",
+                    candidate,
+                    exc.status_code,
+                    exc,
+                )
                 continue
             raise
 
     if data is None:
-        if last_404 is not None:
-            raise last_404
+        if last_err is not None:
+            raise last_err
         raise RuntimeError("No available Gemini model succeeded.")
 
     candidates = data.get("candidates") or []

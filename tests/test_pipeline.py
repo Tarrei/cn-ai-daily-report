@@ -29,6 +29,7 @@ from src.summarizer import (
     call_gemini,
     infer_openai_model,
     resolve_provider,
+    select_gemini_candidates,
 )
 
 SAMPLE_RSS = """<?xml version="1.0" encoding="UTF-8"?>
@@ -142,7 +143,61 @@ class SummarizerTests(unittest.TestCase):
         self.assertEqual(infer_openai_model("https://dashscope.aliyuncs.com/compatible-mode/v1", ""), "qwen-plus")
         self.assertEqual(infer_openai_model("https://api.openai.com/v1", "custom-model"), "custom-model")
 
+    def test_dynamic_gemini_model_discovery_and_ranking(self) -> None:
+        mock_models = {
+            "models": [
+                {
+                    "name": "models/text-embedding-004",
+                    "supportedGenerationMethods": ["embedContent"],
+                },
+                {
+                    "name": "models/gemini-3.5-flash-lite",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 8192,
+                },
+                {
+                    "name": "models/gemini-4-neon",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 65536,
+                },
+                {
+                    "name": "models/gemini-4-neon-exp",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 65536,
+                },
+                {
+                    "name": "models/gemini-4-hydrogen",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 65536,
+                },
+                {
+                    "name": "models/gemini-4-image-preview",
+                    "supportedGenerationMethods": ["generateContent"],
+                },
+            ]
+        }
+        with patch("src.summarizer.http_get_json", return_value=mock_models):
+            ranked = select_gemini_candidates("k", preferred_model="auto")
+            self.assertEqual(ranked[0], "gemini-4-neon")
+            self.assertEqual(ranked[1], "gemini-4-hydrogen")
+            self.assertNotIn("text-embedding-004", ranked)
+            self.assertNotIn("gemini-4-image-preview", ranked)
+
     def test_gemini_fallback_when_search_tool_returns_400(self) -> None:
+        mock_models = {
+            "models": [
+                {
+                    "name": "models/gemini-4-neon",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 65536,
+                }
+            ]
+        }
         good_data = {
             "candidates": [
                 {
@@ -155,28 +210,50 @@ class SummarizerTests(unittest.TestCase):
                 }
             ]
         }
-        with patch(
-            "src.summarizer.http_post_json",
-            side_effect=[HttpRequestError(400, "google_search unsupported"), good_data],
-        ) as mock_post:
-            out, used_model = call_gemini("sys", "usr", api_key="k", model="gemini-4-neon", enable_search=True)
+        with (
+            patch("src.summarizer.http_get_json", return_value=mock_models),
+            patch(
+                "src.summarizer.http_post_json",
+                side_effect=[HttpRequestError(400, "google_search unsupported"), good_data],
+            ) as mock_post,
+        ):
+            out, used_model = call_gemini("sys", "usr", api_key="k", model="auto", enable_search=True)
             self.assertEqual(out, "# 报告\n内容")
             self.assertEqual(used_model, "gemini-4-neon")
             self.assertEqual(mock_post.call_count, 2)
             self.assertIn("tools", mock_post.call_args_list[0].args[1])
             self.assertNotIn("tools", mock_post.call_args_list[1].args[1])
 
-    def test_gemini_fallback_when_model_returns_404(self) -> None:
+    def test_gemini_fallback_when_top_model_returns_429_or_404(self) -> None:
+        mock_models = {
+            "models": [
+                {
+                    "name": "models/gemini-4-neon",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 65536,
+                },
+                {
+                    "name": "models/gemini-4-hydrogen",
+                    "supportedGenerationMethods": ["generateContent"],
+                    "inputTokenLimit": 1000000,
+                    "outputTokenLimit": 65536,
+                },
+            ]
+        }
         good_data = {
             "candidates": [{"content": {"parts": [{"text": "# 报告\n成功"}]}}]
         }
-        with patch(
-            "src.summarizer.http_post_json",
-            side_effect=[HttpRequestError(404, "deprecated model"), good_data],
+        with (
+            patch("src.summarizer.http_get_json", return_value=mock_models),
+            patch(
+                "src.summarizer.http_post_json",
+                side_effect=[HttpRequestError(429, "quota exceeded"), good_data],
+            ),
         ):
-            out, used_model = call_gemini("sys", "usr", api_key="k", model="gemini-2.5-flash", enable_search=True)
+            out, used_model = call_gemini("sys", "usr", api_key="k", model="auto", enable_search=True)
             self.assertEqual(out, "# 报告\n成功")
-            self.assertEqual(used_model, "gemini-4-neon")
+            self.assertEqual(used_model, "gemini-4-hydrogen")
 
     def test_build_raw_digest(self) -> None:
         items = [NewsItem("标题A", "https://example.com/a", "来源A", "", "chip_tech")]
