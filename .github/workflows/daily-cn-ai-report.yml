@@ -1,0 +1,105 @@
+name: Daily Domestic AI Chips & Models Report
+
+on:
+  schedule:
+    # 每天 UTC 09:00 = 北京时间 (Asia/Shanghai) 17:00
+    - cron: '0 9 * * *'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '报告日期 YYYY-MM-DD（留空则自动使用当天北京时间）'
+        required: false
+        default: ''
+      lookback_hours:
+        description: '资讯回溯小时数（默认 30 小时，避免跨时区遗漏）'
+        required: false
+        default: '30'
+      dry_run:
+        description: '仅生成报告，不推送飞书（true / false）'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily-cn-ai-report
+  cancel-in-progress: false
+
+jobs:
+  generate-and-send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate daily report and push to Feishu
+        env:
+          # LLM 配置（Gemini 与 OpenAI 兼容接口二选一即可；auto 模式优先 Gemini）
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'auto' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'gemini-2.5-flash' }}
+          GEMINI_ENABLE_SEARCH: ${{ vars.GEMINI_ENABLE_SEARCH || 'true' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || secrets.OPENAI_BASE_URL || '' }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL || '' }}
+          # 可选增强搜索 API（不填也能正常工作，默认使用 Google News RSS + 媒体源 + GitHub + Gemini 联网搜索）
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          BOCHA_API_KEY: ${{ secrets.BOCHA_API_KEY }}
+          # 飞书群机器人配置
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
+          FEISHU_KEYWORD: ${{ vars.FEISHU_KEYWORD || '' }}
+          # GitHub 信息（用于提升开源动态抓取配额 & 飞书卡片跳转完整版链接）
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          ARGS="--lookback-hours ${{ inputs.lookback_hours || '30' }}"
+          if [ -n "${{ inputs.date }}" ]; then
+            ARGS="$ARGS --date ${{ inputs.date }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          python -m src.main $ARGS
+
+      - name: Publish report to GitHub Step Summary
+        if: always()
+        run: |
+          LATEST=$(ls -1t reports/*.md 2>/dev/null | head -n 1 || true)
+          if [ -n "$LATEST" ] && [ -f "$LATEST" ]; then
+            cat "$LATEST" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: daily-cn-ai-report-${{ github.run_id }}
+          path: reports/*.md
+          if-no-files-found: ignore
+          retention-days: 30
+
+      - name: Commit archived report for history & deduplication
+        if: ${{ inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/
+          if git diff --cached --quiet; then
+            echo "No new report changes to commit."
+          else
+            REPORT_DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+            git commit -m "chore(report): add daily CN AI chips & models report (${REPORT_DATE})"
+            git push
+          fi

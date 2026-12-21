@@ -1,0 +1,118 @@
+{
+  "timezone": "Asia/Shanghai",
+  "default_lookback_hours": 30,
+  "max_items_for_llm": 90,
+  "google_news_queries": [
+    {
+      "category": "chip_tech",
+      "label": "国产芯片技术与新品",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(华为昇腾 OR 昇腾910 OR 昇腾950 OR 昆仑芯 OR 寒武纪 OR 海光DCU OR 沐曦 OR 摩尔线程 OR 壁仞 OR 燧原 OR 天数智芯 OR 平头哥) (芯片 OR 算力 OR 推理 OR 训练 OR 开源 OR 发布) when:2d",
+      "limit": 15
+    },
+    {
+      "category": "chip_capital",
+      "label": "国产芯片上市与资本",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(摩尔线程 OR 沐曦 OR 壁仞 OR 燧原 OR 寒武纪 OR 海光信息 OR 昆仑芯 OR 天数智芯 OR 景嘉微) (IPO OR 上市 OR 辅导 OR 科创板 OR 港股 OR 招股书 OR 融资 OR 财报 OR 业绩) when:2d",
+      "limit": 15
+    },
+    {
+      "category": "chip_market",
+      "label": "国产算力市场与供应链",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(国产芯片 OR 国产GPU OR 国产算力 OR 昇腾 OR 寒武纪 OR 昆仑芯) (中标 OR 采购 OR 实测 OR 市场反馈 OR 适配 OR vLLM OR SGLang OR 中芯国际 OR HBM OR 出口管制) when:2d",
+      "limit": 12
+    },
+    {
+      "category": "model_tech",
+      "label": "国产大模型发布与技术",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(DeepSeek OR 通义千问 OR Qwen OR 豆包大模型 OR 火山引擎Seed OR 智谱GLM OR Kimi OR 月之暗面 OR MiniMax OR 阶跃星辰 OR 腾讯混元 OR 文心大模型 OR 书生浦语) (发布 OR 开源 OR 模型 OR 推理 OR 评测 OR API) when:2d",
+      "limit": 18
+    },
+    {
+      "category": "model_market",
+      "label": "国产大模型资本与市场反馈",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(DeepSeek OR 智谱AI OR MiniMax OR 月之暗面 OR 阶跃星辰 OR 百川智能 OR 零一万物 OR 通义千问) (融资 OR 估值 OR IPO OR 上市 OR 降价 OR 商业化 OR 用户反馈 OR 实测 OR 营收) when:2d",
+      "limit": 15
+    },
+    {
+      "category": "global_chip",
+      "label": "Overseas AI Chip News",
+      "hl": "en-US",
+      "gl": "US",
+      "ceid": "US:en",
+      "query": "(\"Huawei Ascend\" OR \"Cambricon\" OR \"Moore Threads\" OR \"MetaX\" OR \"Biren\" OR \"Kunlunxin\" OR \"Enflame\" OR \"China AI chip\" OR \"SMIC AI\") when:2d",
+      "limit": 12
+    },
+    {
+      "category": "global_model",
+      "label": "Overseas Chinese LLM News",
+      "hl": "en-US",
+      "gl": "US",
+      "ceid": "US:en",
+      "query": "(\"DeepSeek\" OR \"Qwen\" OR \"Alibaba AI\" OR \"ByteDance Seed\" OR \"Zhipu\" OR \"MiniMax\" OR \"Moonshot Kimi\" OR \"StepFun\") (model OR release OR benchmark OR IPO OR funding OR open-source) when:2d",
+      "limit": 12
+    }
+  ],
+  "rss_feeds": [
+    {
+      "name": "36氪",
+      "url": "https://36kr.com/feed",
+      "category": "media_rss",
+      "limit": 20
+    },
+    {
+      "name": "虎嗅",
+      "url": "https://www.huxiu.com/rss/0.xml",
+      "category": "media_rss",
+      "limit": 20
+    },
+    {
+      "name": "Hacker News (China AI)",
+      "url": "https://hnrss.org/newest?q=DeepSeek+OR+Qwen+OR+Huawei+Ascend+OR+Cambricon+OR+Kimi+OR+MiniMax",
+      "category": "community_feedback",
+      "limit": 10
+    }
+  ],
+  "relevance_keywords": [
+    "昇腾", "华为芯片", "Ascend", "CANN", "MindIE",
+    "昆仑芯", "Kunlunxin", "寒武纪", "Cambricon",
+    "海光", "Hygon", "沐曦", "MetaX", "摩尔线程", "Moore Threads",
+    "壁仞", "Biren", "燧原", "Enflame", "天数智芯", "平头哥",
+    "国产芯片", "国产GPU", "国产算力", "中芯国际",
+    "DeepSeek", "深度求索", "通义千问", "Qwen",
+    "豆包", "火山引擎", "ByteDance Seed", "智谱", "GLM", "Zhipu",
+    "月之暗面", "Kimi", "Moonshot", "MiniMax", "阶跃星辰", "StepFun",
+    "混元", "Hunyuan", "文心", "ERNIE", "讯飞星火",
+    "百川智能", "零一万物", "书生", "InternLM", "vLLM", "SGLang"
+  ],
+  "github_repos": [
+    "vllm-project/vllm-ascend",
+    "deepseek-ai/DeepSeek-V3",
+    "deepseek-ai/DeepSeek-R1",
+    "QwenLM/Qwen3",
+    "QwenLM/Qwen2.5",
+    "zai-org/GLM-4",
+    "MoonshotAI/Kimi-K2",
+    "sgl-project/sglang",
+    "vllm-project/vllm"
+  ],
+  "web_search_queries": [
+    "国产AI芯片 昇腾 寒武纪 摩尔线程 沐曦 昆仑芯 最新动态 上市 IPO 技术发布",
+    "国产大模型 DeepSeek Qwen 豆包 智谱 Kimi MiniMax 最新发布 市场反馈 融资上市",
+    "China AI chips Huawei Ascend Cambricon Moore Threads MetaX DeepSeek Qwen news today"
+  ]
+}
