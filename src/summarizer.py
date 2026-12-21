@@ -6,7 +6,7 @@ from collections import defaultdict
 from typing import Any
 
 from src.collector import NewsItem
-from src.http_client import HttpRequestError, http_post_json
+from src.http_client import HttpRequestError, http_get_json, http_post_json
 
 logger = logging.getLogger(__name__)
 
@@ -119,18 +119,53 @@ def infer_openai_model(base_url: str, explicit_model: str) -> str:
     return "gpt-4o-mini"
 
 
+DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+GEMINI_FALLBACK_MODELS = [
+    "gemini-3.5-flash-lite",
+    "gemini-3.5-flash",
+    "gemini-3-flash",
+    "gemini-2.5-pro",
+]
+
+
+def _discover_gemini_models(api_key: str) -> list[str]:
+    """Best-effort query of available Gemini generateContent models for 404 fallback."""
+    url = "https://generativelanguage.googleapis.com/v1beta/models?pageSize=100"
+    try:
+        data = http_get_json(url, headers={"x-goog-api-key": api_key}, timeout=20)
+    except Exception as exc:
+        logger.warning("Failed to list Gemini models for fallback: %s", exc)
+        return []
+
+    candidates: list[str] = []
+    for entry in data.get("models", []):
+        methods = entry.get("supportedGenerationMethods") or []
+        if "generateContent" not in methods:
+            continue
+        name = (entry.get("name") or "").removeprefix("models/")
+        if not name or "gemini" not in name.lower():
+            continue
+        if any(skip in name.lower() for skip in ("embedding", "imagen", "veo", "tts", "audio", "robotics")):
+            continue
+        candidates.append(name)
+
+    # Prefer flash models first, sorted descending so newest versions come first
+    candidates.sort(key=lambda m: ("flash" in m.lower(), m), reverse=True)
+    return candidates
+
+
 def call_gemini(
     system_prompt: str,
     user_prompt: str,
     *,
     api_key: str,
-    model: str = "gemini-2.5-flash",
+    model: str = DEFAULT_GEMINI_MODEL,
     enable_search: bool = True,
-) -> str:
-    url = f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+) -> tuple[str, str]:
     headers = {"x-goog-api-key": api_key}
 
-    def _request(with_search: bool) -> dict[str, Any]:
+    def _request_model(target_model: str, with_search: bool) -> dict[str, Any]:
+        url = f"https://generativelanguage.googleapis.com/v1beta/models/{target_model}:generateContent"
         payload: dict[str, Any] = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -143,17 +178,50 @@ def call_gemini(
             payload["tools"] = [{"google_search": {}}]
         return http_post_json(url, payload, headers=headers, timeout=120)
 
-    try:
-        data = _request(enable_search)
-    except HttpRequestError as exc:
-        if enable_search and exc.status_code == 400:
-            logger.warning(
-                "Gemini request with google_search failed (400), retrying without search tool: %s",
-                exc,
-            )
-            data = _request(False)
-        else:
+    def _try_model(target_model: str) -> dict[str, Any]:
+        try:
+            return _request_model(target_model, enable_search)
+        except HttpRequestError as exc:
+            if enable_search and exc.status_code == 400:
+                logger.warning(
+                    "Gemini model %s with google_search failed (400), retrying without search tool: %s",
+                    target_model,
+                    exc,
+                )
+                return _request_model(target_model, False)
             raise
+
+    models_to_try: list[str] = [model]
+    for fallback in GEMINI_FALLBACK_MODELS:
+        if fallback not in models_to_try:
+            models_to_try.append(fallback)
+
+    data: dict[str, Any] | None = None
+    used_model = model
+    last_404: HttpRequestError | None = None
+    tried: set[str] = set()
+
+    for idx, candidate in enumerate(models_to_try):
+        tried.add(candidate)
+        try:
+            data = _try_model(candidate)
+            used_model = candidate
+            break
+        except HttpRequestError as exc:
+            if exc.status_code == 404:
+                last_404 = exc
+                logger.warning("Gemini model %s returned 404, trying fallback...", candidate)
+                if idx == len(models_to_try) - 1:
+                    for discovered in _discover_gemini_models(api_key):
+                        if discovered not in tried:
+                            models_to_try.append(discovered)
+                continue
+            raise
+
+    if data is None:
+        if last_404 is not None:
+            raise last_404
+        raise RuntimeError("No available Gemini model succeeded.")
 
     candidates = data.get("candidates") or []
     if not candidates:
@@ -163,7 +231,7 @@ def call_gemini(
     text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
     if not text:
         raise RuntimeError(f"Gemini returned empty text content: {data}")
-    return _strip_markdown_fence(text)
+    return _strip_markdown_fence(text), used_model
 
 
 def call_openai_compatible(
@@ -265,7 +333,7 @@ def summarize_report(
         api_key = os.environ.get("GEMINI_API_KEY", "").strip()
         if not api_key:
             raise RuntimeError("LLM_PROVIDER=gemini 但未设置 GEMINI_API_KEY。")
-        model = os.environ.get("GEMINI_MODEL", "gemini-2.5-flash").strip() or "gemini-2.5-flash"
+        model = os.environ.get("GEMINI_MODEL", DEFAULT_GEMINI_MODEL).strip() or DEFAULT_GEMINI_MODEL
         enable_search = os.environ.get("GEMINI_ENABLE_SEARCH", "true").strip().lower() not in {
             "0",
             "false",
@@ -278,14 +346,14 @@ def summarize_report(
             gemini_live_search=enable_search,
         )
         logger.info("Generating report via Gemini (model=%s, search=%s)", model, enable_search)
-        report = call_gemini(
+        report, used_model = call_gemini(
             SYSTEM_PROMPT,
             user_prompt,
             api_key=api_key,
             model=model,
             enable_search=enable_search,
         )
-        return report, f"gemini:{model}"
+        return report, f"gemini:{used_model}"
 
     api_key = os.environ.get("OPENAI_API_KEY", "").strip()
     if not api_key:

@@ -58,7 +58,7 @@ git push -u origin main
 | 名称 | 默认值 | 说明 |
 | --- | --- | --- |
 | `LLM_PROVIDER` | `auto` | 可选 `auto` / `gemini` / `openai` |
-| `GEMINI_MODEL` | `gemini-2.5-flash` | Gemini 模型名（如 `gemini-2.5-pro`） |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Gemini 模型名（如 `gemini-3.5-flash`） |
 | `GEMINI_ENABLE_SEARCH` | `true` | 是否启用 Gemini 原生 Google Search 联网检索 |
 | `OPENAI_BASE_URL` | `https://api.openai.com/v1` | OpenAI 兼容接口地址（如 DeepSeek：`https://api.deepseek.com/v1`；通义千问：`https://dashscope.aliyuncs.com/compatible-mode/v1`） |
 | `OPENAI_MODEL` | 自动推断 | 指定模型名（如 `deepseek-chat`、`qwen-plus`、`gpt-4o-mini`） |
