@@ -119,12 +119,12 @@ def infer_openai_model(base_url: str, explicit_model: str) -> str:
     return "gpt-4o-mini"
 
 
-DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite"
+DEFAULT_GEMINI_MODEL = "gemini-4-neon"
 GEMINI_FALLBACK_MODELS = [
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-4-hydrogen",
     "gemini-3.5-flash-lite",
-    "gemini-3.5-flash",
-    "gemini-3-flash",
-    "gemini-2.5-pro",
 ]
 
 
@@ -149,8 +149,11 @@ def _discover_gemini_models(api_key: str) -> list[str]:
             continue
         candidates.append(name)
 
-    # Prefer flash models first, sorted descending so newest versions come first
-    candidates.sort(key=lambda m: ("flash" in m.lower(), m), reverse=True)
+    # Prefer Gemini 4 models first, then flash models, sorted descending by name
+    candidates.sort(
+        key=lambda m: ("gemini-4" in m.lower(), "neon" in m.lower(), "flash" in m.lower(), m),
+        reverse=True,
+    )
     return candidates
 
 
@@ -176,7 +179,7 @@ def call_gemini(
         }
         if with_search:
             payload["tools"] = [{"google_search": {}}]
-        return http_post_json(url, payload, headers=headers, timeout=120)
+        return http_post_json(url, payload, headers=headers, timeout=180)
 
     def _try_model(target_model: str) -> dict[str, Any]:
         try:
@@ -228,7 +231,11 @@ def call_gemini(
         raise RuntimeError(f"Gemini returned no candidates: {data}")
 
     parts = candidates[0].get("content", {}).get("parts", [])
-    text = "\n".join(p.get("text", "") for p in parts if p.get("text")).strip()
+    text = "\n".join(
+        p.get("text", "")
+        for p in parts
+        if p.get("text") and not p.get("thought")
+    ).strip()
     if not text:
         raise RuntimeError(f"Gemini returned empty text content: {data}")
     return _strip_markdown_fence(text), used_model

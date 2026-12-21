@@ -144,15 +144,24 @@ class SummarizerTests(unittest.TestCase):
 
     def test_gemini_fallback_when_search_tool_returns_400(self) -> None:
         good_data = {
-            "candidates": [{"content": {"parts": [{"text": "```markdown\n# 报告\n内容\n```"}]}}]
+            "candidates": [
+                {
+                    "content": {
+                        "parts": [
+                            {"text": "internal thinking...", "thought": True},
+                            {"text": "```markdown\n# 报告\n内容\n```"},
+                        ]
+                    }
+                }
+            ]
         }
         with patch(
             "src.summarizer.http_post_json",
             side_effect=[HttpRequestError(400, "google_search unsupported"), good_data],
         ) as mock_post:
-            out, used_model = call_gemini("sys", "usr", api_key="k", model="gemini-3.5-flash-lite", enable_search=True)
+            out, used_model = call_gemini("sys", "usr", api_key="k", model="gemini-4-neon", enable_search=True)
             self.assertEqual(out, "# 报告\n内容")
-            self.assertEqual(used_model, "gemini-3.5-flash-lite")
+            self.assertEqual(used_model, "gemini-4-neon")
             self.assertEqual(mock_post.call_count, 2)
             self.assertIn("tools", mock_post.call_args_list[0].args[1])
             self.assertNotIn("tools", mock_post.call_args_list[1].args[1])
@@ -167,7 +176,7 @@ class SummarizerTests(unittest.TestCase):
         ):
             out, used_model = call_gemini("sys", "usr", api_key="k", model="gemini-2.5-flash", enable_search=True)
             self.assertEqual(out, "# 报告\n成功")
-            self.assertEqual(used_model, "gemini-3.5-flash-lite")
+            self.assertEqual(used_model, "gemini-4-neon")
 
     def test_build_raw_digest(self) -> None:
         items = [NewsItem("标题A", "https://example.com/a", "来源A", "", "chip_tech")]
