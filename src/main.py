@@ -57,6 +57,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Skip LLM summarization and generate a raw categorized digest (for testing)",
     )
     parser.add_argument(
+        "--skip-if-exists",
+        action="store_true",
+        help="Skip generation and Feishu push if today's archived report already exists",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging",
@@ -89,6 +94,15 @@ def main(argv: list[str] | None = None) -> int:
 
     reports_dir = Path(args.reports_dir)
     reports_dir.mkdir(parents=True, exist_ok=True)
+    output_path = reports_dir / f"{report_date}.md"
+
+    if args.skip_if_exists and output_path.exists() and output_path.stat().st_size > 500:
+        logger.info(
+            "Report %s already exists (%d bytes); skipping duplicate scheduled run.",
+            output_path,
+            output_path.stat().st_size,
+        )
+        return 0
 
     logger.info(
         "Starting report run: date=%s, timezone=%s, lookback_hours=%d",
@@ -118,7 +132,6 @@ def main(argv: list[str] | None = None) -> int:
         no_llm=args.no_llm,
     )
 
-    output_path = reports_dir / f"{report_date}.md"
     output_path.write_text(markdown_report + "\n", encoding="utf-8")
     logger.info("Saved archived report to %s (%d bytes)", output_path, output_path.stat().st_size)
 

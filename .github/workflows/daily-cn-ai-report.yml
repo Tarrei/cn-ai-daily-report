@@ -2,8 +2,10 @@ name: Daily Domestic AI Chips & Models Report
 
 on:
   schedule:
-    # 每天 UTC 09:00 = 北京时间 (Asia/Shanghai) 17:00
-    - cron: '0 9 * * *'
+    # 主定时：每天 UTC 08:53 = 北京时间 16:53（避开 GitHub 整点 :00 队列拥堵，约 3~4 分钟后于 17:00 前送达）
+    - cron: '53 8 * * *'
+    # 兜底定时：每天 UTC 09:23 = 北京时间 17:23（若主定时已生成并归档当日报告则自动跳过，不重复推送）
+    - cron: '23 9 * * *'
   workflow_dispatch:
     inputs:
       date:
@@ -70,6 +72,9 @@ jobs:
           fi
           if [ "${{ inputs.dry_run }}" = "true" ]; then
             ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            ARGS="$ARGS --skip-if-exists"
           fi
           python -m src.main $ARGS
 

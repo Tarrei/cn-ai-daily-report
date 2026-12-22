@@ -24,6 +24,7 @@ from src.feishu import (
     split_markdown_for_cards,
 )
 from src.http_client import HttpRequestError
+from src.main import main as run_cli
 from src.summarizer import (
     build_raw_digest,
     call_gemini,
@@ -320,6 +321,35 @@ class FeishuTests(unittest.TestCase):
                     report_date="2026-12-21",
                     markdown_report="# 标题\n内容",
                 )
+
+
+class MainCliTests(unittest.TestCase):
+    def test_skip_if_exists_prevents_duplicate_scheduled_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            cfg_path = reports_dir / "topics.json"
+            cfg_path.write_text('{"timezone": "Asia/Shanghai"}', encoding="utf-8")
+            existing = reports_dir / "2026-12-22.md"
+            existing.write_text("# 已生成报告\n" + ("测试正文内容\n" * 60), encoding="utf-8")
+
+            with (
+                patch("src.main.collect_all_news") as mock_collect,
+                patch("src.main.send_report_to_feishu") as mock_feishu,
+            ):
+                rc = run_cli(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "--reports-dir",
+                        str(reports_dir),
+                        "--date",
+                        "2026-12-22",
+                        "--skip-if-exists",
+                    ]
+                )
+                self.assertEqual(rc, 0)
+                mock_collect.assert_not_called()
+                mock_feishu.assert_not_called()
 
 
 if __name__ == "__main__":
