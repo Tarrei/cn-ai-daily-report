@@ -49,7 +49,9 @@ git push -u origin main
 
 | 名称 | 说明 |
 | --- | --- |
-| `FEISHU_WEBHOOK_SECRET` | 飞书机器人签名校验密钥（如未开启签名校验可留空） |
+| `FEISHU_WEBHOOK_SECRET` | 飞书机器人 1 的签名校验密钥（如未开启签名校验可留空） |
+| `FEISHU_WEBHOOK_URL_2` | 第二个飞书群机器人的 Webhook 地址（还支持 `_3`；或者直接在 `FEISHU_WEBHOOK_URL` 中用英文逗号 `,` / 换行分隔多个无签名的 Webhook） |
+| `FEISHU_WEBHOOK_SECRET_2` | 第二个飞书机器人的签名校验密钥（可选，与 `_2` 独立配对） |
 | `TAVILY_API_KEY` | 可选：Tavily 新闻搜索 API Key，用于进一步丰富搜索源 |
 | `BOCHA_API_KEY` | 可选：博查（Bocha）中文联网搜索 API Key |
 

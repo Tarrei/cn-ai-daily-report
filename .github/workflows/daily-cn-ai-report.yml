@@ -57,10 +57,17 @@ jobs:
           # 可选增强搜索 API（不填也能正常工作，默认使用 Google News RSS + 媒体源 + GitHub + Gemini 联网搜索）
           TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
           BOCHA_API_KEY: ${{ secrets.BOCHA_API_KEY }}
-          # 飞书群机器人配置
+          # 飞书群机器人配置（支持配置多个飞书群同时推送）
           FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
           FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
           FEISHU_KEYWORD: ${{ vars.FEISHU_KEYWORD || '' }}
+          FEISHU_WEBHOOK_URL_2: ${{ secrets.FEISHU_WEBHOOK_URL_2 }}
+          FEISHU_WEBHOOK_SECRET_2: ${{ secrets.FEISHU_WEBHOOK_SECRET_2 }}
+          FEISHU_KEYWORD_2: ${{ vars.FEISHU_KEYWORD_2 || '' }}
+          FEISHU_WEBHOOK_URL_3: ${{ secrets.FEISHU_WEBHOOK_URL_3 }}
+          FEISHU_WEBHOOK_SECRET_3: ${{ secrets.FEISHU_WEBHOOK_SECRET_3 }}
+          FEISHU_KEYWORD_3: ${{ vars.FEISHU_KEYWORD_3 || '' }}
+          FEISHU_WEBHOOK_URLS: ${{ secrets.FEISHU_WEBHOOK_URLS }}
           # GitHub 信息（用于提升开源动态抓取配额 & 飞书卡片跳转完整版链接）
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_REPOSITORY: ${{ github.repository }}

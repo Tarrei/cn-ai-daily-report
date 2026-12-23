@@ -18,9 +18,12 @@ from src.collector import (
     parse_rss_or_atom,
 )
 from src.feishu import (
+    FeishuTarget,
     build_card_payload,
     generate_feishu_sign,
+    resolve_feishu_targets,
     send_report_to_feishu,
+    send_report_to_feishu_targets,
     split_markdown_for_cards,
 )
 from src.http_client import HttpRequestError
@@ -322,6 +325,34 @@ class FeishuTests(unittest.TestCase):
                     markdown_report="# 标题\n内容",
                 )
 
+    def test_multi_webhook_resolution_and_fault_isolation(self) -> None:
+        env = {
+            "FEISHU_WEBHOOK_URL": "https://open.feishu.cn/open-apis/bot/v2/hook/bot1",
+            "FEISHU_WEBHOOK_SECRET": "sec1",
+            "FEISHU_WEBHOOK_URL_2": "https://open.feishu.cn/open-apis/bot/v2/hook/bot2",
+            "FEISHU_WEBHOOK_SECRET_2": "sec2",
+            "FEISHU_WEBHOOK_URLS": "https://open.feishu.cn/open-apis/bot/v2/hook/bot1, https://open.feishu.cn/open-apis/bot/v2/hook/bot3",
+        }
+        targets = resolve_feishu_targets(env)
+        self.assertEqual(len(targets), 3)
+        self.assertEqual(targets[0].secret, "sec1")
+        self.assertEqual(targets[1].secret, "sec2")
+        self.assertEqual(targets[2].webhook_url, "https://open.feishu.cn/open-apis/bot/v2/hook/bot3")
+
+        # Fault isolation: target 1 fails, target 2 still gets called, then combined error is raised
+        with patch(
+            "src.feishu.http_post_json",
+            side_effect=[{"code": 19021, "msg": "bad sign"}, {"code": 0, "msg": "ok"}],
+        ) as mock_post:
+            with self.assertRaises(RuntimeError) as ctx:
+                send_report_to_feishu_targets(
+                    targets=targets[:2],
+                    report_date="2026-12-23",
+                    markdown_report="# 标题\n正文",
+                )
+            self.assertEqual(mock_post.call_count, 2)
+            self.assertIn("成功 1/2", str(ctx.exception))
+
 
 class MainCliTests(unittest.TestCase):
     def test_skip_if_exists_prevents_duplicate_scheduled_run(self) -> None:
@@ -334,7 +365,7 @@ class MainCliTests(unittest.TestCase):
 
             with (
                 patch("src.main.collect_all_news") as mock_collect,
-                patch("src.main.send_report_to_feishu") as mock_feishu,
+                patch("src.main.send_report_to_feishu_targets") as mock_feishu,
             ):
                 rc = run_cli(
                     [

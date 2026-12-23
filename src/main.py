@@ -10,7 +10,11 @@ from pathlib import Path
 from zoneinfo import ZoneInfo
 
 from src.collector import collect_all_news, load_recent_history
-from src.feishu import send_report_to_feishu, split_markdown_for_cards
+from src.feishu import (
+    resolve_feishu_targets,
+    send_report_to_feishu_targets,
+    split_markdown_for_cards,
+)
 from src.summarizer import summarize_report
 
 
@@ -143,21 +147,17 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
-    webhook_url = os.environ.get("FEISHU_WEBHOOK_URL", "").strip()
-    webhook_secret = os.environ.get("FEISHU_WEBHOOK_SECRET", "").strip()
-    feishu_keyword = os.environ.get("FEISHU_KEYWORD", "").strip()
+    targets = resolve_feishu_targets()
     report_url = build_github_report_url(report_date)
 
-    send_report_to_feishu(
-        webhook_url=webhook_url,
+    send_report_to_feishu_targets(
+        targets=targets,
         report_date=report_date,
         markdown_report=markdown_report,
         model_tag=model_tag,
         report_url=report_url,
-        secret=webhook_secret,
-        keyword=feishu_keyword,
     )
-    logger.info("Daily report delivered to Feishu successfully.")
+    logger.info("Daily report delivered to %d Feishu webhook(s) successfully.", len(targets))
     return 0
 
 
