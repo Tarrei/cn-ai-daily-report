@@ -66,11 +66,31 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         help="Skip generation and Feishu push if today's archived report already exists",
     )
     parser.add_argument(
+        "--allowed-hours",
+        default="",
+        help="Optional local hour window START-END (inclusive, 0-23, e.g. '16-21') outside which the run exits 0",
+    )
+    parser.add_argument(
         "--verbose",
         action="store_true",
         help="Enable debug logging",
     )
     return parser.parse_args(argv)
+
+
+def is_within_allowed_hours(hour: int, spec: str) -> bool:
+    clean = (spec or "").strip()
+    if not clean:
+        return True
+    parts = clean.split("-", 1)
+    if len(parts) != 2:
+        raise ValueError(f"Invalid --allowed-hours format '{spec}' (expected START-END, e.g. 16-21)")
+    start_h, end_h = int(parts[0]), int(parts[1])
+    if not (0 <= start_h <= 23 and 0 <= end_h <= 23):
+        raise ValueError(f"Hours in --allowed-hours must be between 0 and 23, got '{spec}'")
+    if start_h <= end_h:
+        return start_h <= hour <= end_h
+    return hour >= start_h or hour <= end_h
 
 
 def build_github_report_url(report_date: str) -> str:
@@ -93,7 +113,18 @@ def main(argv: list[str] | None = None) -> int:
     tz_name = config.get("timezone", "Asia/Shanghai")
     tz = ZoneInfo(tz_name)
     now_utc = datetime.now(timezone.utc)
-    report_date = args.date.strip() or now_utc.astimezone(tz).strftime("%Y-%m-%d")
+    now_local = now_utc.astimezone(tz)
+
+    if args.allowed_hours.strip() and not is_within_allowed_hours(now_local.hour, args.allowed_hours):
+        logger.info(
+            "Current time %s (%s) is outside allowed window '%s'; skipping delayed scheduled run.",
+            now_local.strftime("%Y-%m-%d %H:%M:%S"),
+            tz_name,
+            args.allowed_hours.strip(),
+        )
+        return 0
+
+    report_date = args.date.strip() or now_local.strftime("%Y-%m-%d")
     lookback_hours = args.lookback_hours or int(config.get("default_lookback_hours", 30))
 
     reports_dir = Path(args.reports_dir)

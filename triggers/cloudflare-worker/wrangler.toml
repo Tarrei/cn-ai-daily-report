@@ -1,0 +1,8 @@
+name = "cn-ai-daily-report-cron"
+main = "worker.js"
+compatibility_date = "2026-01-01"
+
+[triggers]
+# UTC 08:56 = 北京时间 16:56 准点触发（运行约 3 分钟，16:59~17:00 送达飞书）
+# UTC 09:10 = 北京时间 17:10 幂等重检（传了 skip_if_exists=true，已发则秒级跳过）
+crons = ["56 8 * * *", "10 9 * * *"]

@@ -74,6 +74,39 @@ git push -u origin main
 
 ---
 
+## 准点 17:00 触发方案（彻底绕开 GitHub `schedule` 队列延迟）
+
+GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时（工作流已内置 `--allowed-hours 16-21` 时段守卫，杜绝延迟到深夜/凌晨 0 点误推）。若追求每天 **17:00 严格准点送达**，推荐使用外部免费云定时在 **北京时间 16:56** 调用零延迟的 `workflow_dispatch` 接口（运行约 3 分钟，16:59～17:00 送达飞书）：
+
+### 1. 生成最小权限 GitHub Fine-Grained PAT（30 秒）
+1. 打开 https://github.com/settings/personal-access-tokens/new
+2. **Repository access** 选择 **Only select repositories** → 勾选 `Tarrei/cn-ai-daily-report`
+3. **Permissions → Repository permissions** 将 **Actions** 设为 **Read and write**（其余保持默认），点击生成并复制 Token。
+
+### 2. 配置免费外部云定时（三选一）
+
+- **方式 A：cron-job.org（纯网页配置，最省事）**
+  1. 登录 https://console.cron-job.org → **Create Cronjob**
+  2. **URL**：`https://api.github.com/repos/Tarrei/cn-ai-daily-report/actions/workflows/daily-cn-ai-report.yml/dispatches`
+  3. **Execution schedule**：时区选 `Asia/Shanghai`，每天 **`16:56`**
+  4. 切到 **Advanced** 页签：
+     - **Request method**：`POST`
+     - **Headers** 添加 4 项：
+       - `Authorization`: `Bearer <你的 Fine-Grained PAT>`
+       - `Accept`: `application/vnd.github+json`
+       - `X-GitHub-Api-Version`: `2022-11-28`
+       - `Content-Type`: `application/json`
+     - **Request body**：`{"ref":"main","inputs":{"skip_if_exists":"true"}}`
+  5. 点击 **TEST RUN** 返回 `204 No Content` 即代表配置成功，保存即可。
+
+- **方式 B：Cloudflare Workers Cron（仓库已附带现成代码）**
+  - 代码位于 `triggers/cloudflare-worker/`（已配好 `56 8 * * *` 与 `10 9 * * *` 双幂等触发），配置 Worker Secret `GITHUB_PAT` 部署即可。
+
+- **方式 C：Google Apps Script / 常开服务器 crontab**
+  - 现成脚本见 `triggers/google-apps-script.js` 与 `triggers/dispatch.sh`。
+
+---
+
 ## 本地调试
 
 项目基于 **Python 3.9+ 纯标准库实现（零第三方依赖）**，无需安装任何 pip 包即可直接运行：

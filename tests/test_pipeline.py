@@ -27,7 +27,7 @@ from src.feishu import (
     split_markdown_for_cards,
 )
 from src.http_client import HttpRequestError
-from src.main import main as run_cli
+from src.main import is_within_allowed_hours, main as run_cli
 from src.summarizer import (
     build_raw_digest,
     call_gemini,
@@ -381,6 +381,39 @@ class MainCliTests(unittest.TestCase):
                 self.assertEqual(rc, 0)
                 mock_collect.assert_not_called()
                 mock_feishu.assert_not_called()
+
+    def test_allowed_hours_blocks_midnight_delayed_schedule(self) -> None:
+        self.assertTrue(is_within_allowed_hours(16, "16-21"))
+        self.assertTrue(is_within_allowed_hours(21, "16-21"))
+        self.assertFalse(is_within_allowed_hours(0, "16-21"))
+        self.assertFalse(is_within_allowed_hours(15, "16-21"))
+        self.assertFalse(is_within_allowed_hours(22, "16-21"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            reports_dir = Path(tmp)
+            cfg_path = reports_dir / "topics.json"
+            cfg_path.write_text('{"timezone": "Asia/Shanghai"}', encoding="utf-8")
+
+            # Simulate GitHub delaying schedule until 00:05 Asia/Shanghai (16:05 UTC)
+            fake_now_utc = datetime(2026, 12, 23, 16, 5, 0, tzinfo=timezone.utc)
+            with (
+                patch("src.main.datetime") as mock_dt,
+                patch("src.main.collect_all_news") as mock_collect,
+            ):
+                mock_dt.now.return_value = fake_now_utc
+                rc = run_cli(
+                    [
+                        "--config",
+                        str(cfg_path),
+                        "--reports-dir",
+                        str(reports_dir),
+                        "--allowed-hours",
+                        "16-21",
+                    ]
+                )
+                self.assertEqual(rc, 0)
+                mock_collect.assert_not_called()
+                self.assertFalse((reports_dir / "2026-12-24.md").exists())
 
 
 if __name__ == "__main__":
