@@ -1,6 +1,6 @@
 # 国产芯片与大模型每日情报日报（GitHub Actions → 飞书群机器人）
 
-基于 GitHub Actions 的自动化每日行业情报系统：每天北京时间 **16:53**（`UTC 08:53`，避开 GitHub 整点拥堵，约 16:57～17:00 送达）主触发，并配 **17:23**（`UTC 09:23`）兜底重检与当日幂等防重（已发自动跳过），收集国产 AI 芯片与国产大模型在**技术发布、开源生态、市场反馈、上市进程与资本动态、外部消息与政策**等方面的当日资讯，由大模型去重总结后，以交互式卡片推送到飞书群机器人，并将完整 Markdown 归档至仓库 `reports/YYYY-MM-DD.md`。
+基于 GitHub Actions 的自动化每日行业情报系统：每天北京时间 **11:12** 触发（运行约 3 分钟，**11:15 左右准时送达**），并配幂等防重（已发自动跳过）与时段守卫（杜绝深夜误推），收集国产 AI 芯片与国产大模型在**技术发布、开源生态、市场反馈、上市进程与资本动态、外部消息与政策**等方面的当日资讯，由大模型去重总结后，以交互式卡片推送到飞书群机器人，并将完整 Markdown 归档至仓库 `reports/YYYY-MM-DD.md`。
 
 ## 核心特性
 
@@ -74,9 +74,9 @@ git push -u origin main
 
 ---
 
-## 准点 17:00 触发方案（彻底绕开 GitHub `schedule` 队列延迟）
+## 准点 11:15 触发方案（彻底绕开 GitHub `schedule` 队列延迟）
 
-GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时（工作流已内置 `--allowed-hours 16-21` 时段守卫，杜绝延迟到深夜/凌晨 0 点误推）。若追求每天 **17:00 严格准点送达**，推荐使用外部免费云定时在 **北京时间 16:56** 调用零延迟的 `workflow_dispatch` 接口（运行约 3 分钟，16:59～17:00 送达飞书）：
+GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时（工作流已内置 `--allowed-hours 10-15` 时段守卫，杜绝延迟到深夜/凌晨 0 点误推）。推荐使用外部免费云定时在 **北京时间 11:12** 调用零延迟的 `workflow_dispatch` 接口（运行约 3 分钟，**11:15 左右准时送达飞书**）：
 
 ### 1. 生成最小权限 GitHub Fine-Grained PAT（30 秒）
 1. 打开 https://github.com/settings/personal-access-tokens/new
@@ -88,7 +88,7 @@ GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时
 - **方式 A：cron-job.org（纯网页配置，最省事）**
   1. 登录 https://console.cron-job.org → **Create Cronjob**
   2. **URL**：`https://api.github.com/repos/Tarrei/cn-ai-daily-report/actions/workflows/daily-cn-ai-report.yml/dispatches`
-  3. **Execution schedule**：时区选 `Asia/Shanghai`，每天 **`16:56`**
+  3. **Execution schedule**：时区选 `Asia/Shanghai`，每天 **`11:12`**
   4. 切到 **Advanced** 页签：
      - **Request method**：`POST`
      - **Headers** 添加 4 项：
@@ -100,7 +100,7 @@ GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时
   5. 点击 **TEST RUN** 返回 `204 No Content` 即代表配置成功，保存即可。
 
 - **方式 B：Cloudflare Workers Cron（仓库已附带现成代码）**
-  - 代码位于 `triggers/cloudflare-worker/`（已配好 `56 8 * * *` 与 `10 9 * * *` 双幂等触发），配置 Worker Secret `GITHUB_PAT` 部署即可。
+  - 代码位于 `triggers/cloudflare-worker/`（已配好 `12 3 * * *` 与 `25 3 * * *` 双幂等触发），配置 Worker Secret `GITHUB_PAT` 部署即可。
 
 - **方式 C：Google Apps Script / 常开服务器 crontab**
   - 现成脚本见 `triggers/google-apps-script.js` 与 `triggers/dispatch.sh`。

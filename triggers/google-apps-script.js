@@ -1,16 +1,31 @@
 /**
- * Google Apps Script（免注册第三方平台，直接用 Google 账号即可 24 小时云端准点触发）
+ * Google Apps Script（免注册第三方平台，精确锁定每天早上 11:15 左右送达）
  *
  * 使用步骤：
- * 1. 打开 https://script.google.com 新建项目，粘贴本文件代码并保存；
- * 2. 左侧「项目设置 (Project Settings)」->「脚本属性 (Script Properties)」添加：
+ * 1. 打开 https://script.google.com 粘贴本文件代码并保存；
+ * 2. 左侧「项目设置 (Project Settings)」->「脚本属性 (Script Properties)」确保已配置：
  *    属性：GITHUB_PAT   值：<你的 Fine-Grained GitHub Token>
- * 3. 左侧「触发器 (Triggers)」->「添加触发器」：
+ * 3. 左侧「触发器 (Triggers)」-> 配置触发器：
  *    - 运行函数：triggerDailyReport
- *    - 事件来源：时间驱动 -> 日定时器 -> 下午 4 点至 5 点（或用 ScriptApp.newTrigger 精确指定 16:56）
+ *    - 事件来源：时间驱动 -> 分钟定时器 -> 每 5 分钟
+ *    （脚本会在每天北京时间 11:12~11:30 窗口内首次命中的时刻触发一次 GitHub Action，跑约 3 分钟后 11:15 左右送达飞书；其余时段 2 毫秒直接返回，当天触发成功后记录 LAST_DISPATCH_DATE 绝不重复调用）
  */
 function triggerDailyReport() {
-  const token = PropertiesService.getScriptProperties().getProperty("GITHUB_PAT");
+  const now = new Date();
+  const dateStr = Utilities.formatDate(now, "Asia/Shanghai", "yyyy-MM-dd");
+  const hm = Utilities.formatDate(now, "Asia/Shanghai", "HH:mm");
+
+  // 仅在北京时间 11:12 ~ 11:30 窗口内触发（运行约 3 分钟，11:15 左右送达飞书）
+  if (hm < "11:12" || hm > "11:30") {
+    return;
+  }
+
+  const props = PropertiesService.getScriptProperties();
+  if (props.getProperty("LAST_DISPATCH_DATE") === dateStr) {
+    return;
+  }
+
+  const token = props.getProperty("GITHUB_PAT");
   if (!token) {
     throw new Error("请先在项目设置 -> 脚本属性中配置 GITHUB_PAT");
   }
@@ -39,5 +54,6 @@ function triggerDailyReport() {
   if (code !== 204) {
     throw new Error("GitHub dispatch 失败 (" + code + "): " + resp.getContentText());
   }
-  Logger.log("已成功触发 daily-cn-ai-report.yml (HTTP 204)");
+  props.setProperty("LAST_DISPATCH_DATE", dateStr);
+  Logger.log("已成功触发 daily-cn-ai-report.yml (HTTP 204) on " + dateStr + " " + hm);
 }
