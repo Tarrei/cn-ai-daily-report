@@ -4,6 +4,7 @@ import logging
 import os
 import re
 from collections import defaultdict
+from datetime import datetime, timedelta
 from typing import Any
 
 from src.collector import NewsItem
@@ -21,6 +22,17 @@ SYSTEM_PROMPT = """你是资深 AI 芯片、算力基础设施与大模型行业
 4. 主动去重与合并：同一事件的多篇报道请合并为一条精炼条目，不要重复罗列；对照提供的“近几日已报道要点”，若无实质新进展不要重复炒冷饭。
 5. 如果某个板块当日确实没有值得关注的新增公开信息，请如实写“当日暂无重大新增公开动态”，绝不凑数。
 6. 输出纯 Markdown（不要用 ```markdown 代码块包裹全文），语言精炼专业，适合在飞书卡片中快速阅读。"""
+
+KUNLUNXIN_WEEKLY_SYSTEM_PROMPT = """你是专注于国产 AI 芯片与算力生态（特别是昆仑芯 Kunlunxin 及其上下游生态）的资深行业情报分析师。
+你的任务是为用户整理一份全面、客观、应纳尽纳的《昆仑芯每周情报周报》，覆盖过去一周（7 天）内所有可以收集到的与昆仑芯相关的最新公开动态（各种类型均需收录），用于推送到飞书群机器人并存档为 Markdown。
+
+写作与事实核查原则：
+1. 全维度广覆盖：凡是过去一周内与“昆仑芯（Kunlunxin / 昆仑芯科技 / 百度昆仑芯片 / 昆仑芯 P800 及后续型号 / 百度百舸昆仑芯集群 / XPU 开源适配）”直接相关或重要提及的公开动态，无论技术、开源 PR/Issue、集群建设、招投标/商业签约、融资/IPO/工商/资本市场、高管演讲/展会活动、招聘动态、媒体报道或开发者社区口碑，均应分类收录。
+2. 严把时间线与真实性：重点收录最近 7 天内新发布、新推进或新披露的信息（尽量注明具体日期如 12月XX日）；若引用更早发布的背景事实来辅助说明本周动态，必须明确标注原始时间，绝不把几个月前的旧闻冒充为本周新消息，也绝不编造事实、金额或链接。
+3. 严格区分信息属性：官方发布/招投标公示/代码仓库真实提交正常陈述；市场传闻、未官宣消息、社区评价请明确标注「市场传闻」或「社区反馈」。
+4. 每条动态尽量附带来源名称与可点击 Markdown 链接 `[来源](URL)`；实时联网检索到的无确定直链条目可仅标注媒体/平台名称，切勿杜撰 URL。
+5. 主动合并同一事件的多篇重复转载，并对照“往期周报已报道要点”避免无新进展的重复罗列；若某一细分板块本周确无新公开信息，如实写“本周暂无新增公开动态”。
+6. 输出纯 Markdown（不要用 ```markdown 代码块包裹全文），条理清晰、信息密度高，便于在飞书卡片中阅读。"""
 
 
 def build_user_prompt(
@@ -81,6 +93,84 @@ def build_user_prompt(
     lines.extend(["", f"【预抓取候选资讯列表（共 {len(items)} 条）】"])
     if not items:
         lines.append("（预抓取阶段未获取到新条目，请基于联网检索结果如实整理；若无新消息请如实说明。）")
+    else:
+        for idx, item in enumerate(items, start=1):
+            pub = item.published_at[:16].replace("T", " ") + " UTC" if item.published_at else "未知时间"
+            snippet = f" | 摘要: {item.snippet}" if item.snippet else ""
+            lines.append(
+                f"{idx}. [{item.category}] {item.title} | 来源: {item.source} | 时间: {pub} | URL: {item.url}{snippet}"
+            )
+
+    return "\n".join(lines)
+
+
+def _compute_start_date(report_date: str, lookback_hours: int) -> str:
+    try:
+        end_dt = datetime.strptime(report_date, "%Y-%m-%d")
+        days = max(1, round(lookback_hours / 24))
+        return (end_dt - timedelta(days=days)).strftime("%Y-%m-%d")
+    except Exception:
+        return "近一周"
+
+
+def build_kunlunxin_weekly_prompt(
+    report_date: str,
+    lookback_hours: int,
+    items: list[NewsItem],
+    recent_headlines: list[str],
+    *,
+    gemini_live_search: bool = False,
+) -> str:
+    start_date = _compute_start_date(report_date, lookback_hours)
+    period_str = f"{start_date} ～ {report_date}"
+    lines: list[str] = [
+        f"请生成统计周期为 **{period_str}**（北京时间最近一周）的《昆仑芯每周情报周报》。",
+        "要求收集最近一周内所有可以收集到的昆仑芯（Kunlunxin）相关最新消息，各种类型都可以，应纳尽纳、分类清晰。",
+        "",
+        "请严格按照以下 Markdown 模板输出（标题层级与分区保持一致）：",
+        "",
+        f"# 昆仑芯每周情报周报（{period_str}）",
+        "",
+        "## 本周核心动态速览",
+        "- 用 3～6 条要点提炼本周最值得关注的昆仑芯相关进展（如无重大突发新闻，则提炼本周开源、生态、商业或行业提及的关键信号）。",
+        "",
+        "## 一、产品硬件、算力集群与技术进展",
+        "- 覆盖昆仑芯芯片产品（如 P800、R 系列及新一代架构动向）、超节点、万卡/三万卡集群建设与点亮运行、百度百舸异构算力平台相关进展、性能基准评测与技术突破。",
+        "",
+        "## 二、软件栈、大模型适配与开源社区动态",
+        "- 覆盖 GitHub 开源社区（如 vLLM、SGLang、PaddlePaddle 飞桨、PyTorch、Triton、FlagOpen、Kunlunxin 官方组织等）本周与昆仑芯/XPU 相关的 PR、Issue、Release、驱动/SDK 更新，以及 DeepSeek、文心、Qwen、Kimi 等主流大模型在昆仑芯上的训练/推理适配消息。",
+        "",
+        "## 三、商业化落地、招投标与生态合作",
+        "- 覆盖运营商（移动/电信/联通）、金融机构、央国企、智算中心、高校科研及互联网企业的招投标公示、中标份额、采购订单、战略签约、服务器整机伙伴与 ISV 生态合作。",
+        "",
+        "## 四、资本动态、公司声量与行业提及",
+        "- 覆盖融资/估值/IPO 上市相关动态或传闻、工商与股东变更、高管公开发言/峰会演讲/展会亮相/奖项荣誉、重点招聘方向、国内外媒体报道及行业横向对比中的昆仑芯提及与市场反馈。",
+        "",
+        "## 本周观察小结",
+        "- 用 2～3 句话总结本周昆仑芯在技术生态、商业落地或行业竞争格局中的信号与下周关注点。",
+    ]
+
+    if gemini_live_search:
+        lines.extend(
+            [
+                "",
+                f"【联网检索要求】你已开启 Google Search 联网能力。除下方预抓取的候选素材外，请主动使用多组中英文关键词检索最近一周（{period_str}）内全网关于「昆仑芯」「Kunlunxin」「昆仑芯 P800」「百度昆仑芯片」「昆仑芯科技」的所有类型最新消息（新闻报道、招投标/中标公示、开源社区 PR/讨论、行业活动演讲、融资与资本市场消息、海外媒体提及等），核实发布时间确属近期后与候选素材合并去重输出。",
+            ]
+        )
+
+    if recent_headlines:
+        lines.extend(
+            [
+                "",
+                "【往期周报已收录要点（供去重参考，无新进展请勿重复）】",
+            ]
+        )
+        for h in recent_headlines[:30]:
+            lines.append(f"- {h}")
+
+    lines.extend(["", f"【预抓取候选资讯与开源动态列表（共 {len(items)} 条）】"])
+    if not items:
+        lines.append("（预抓取阶段未获取到条目，请重点依靠 Google Search 联网检索最近一周昆仑芯动态并如实整理。）")
     else:
         for idx, item in enumerate(items, start=1):
             pub = item.published_at[:16].replace("T", " ") + " UTC" if item.published_at else "未知时间"
@@ -463,7 +553,13 @@ def _strip_markdown_fence(text: str) -> str:
     return cleaned
 
 
-def build_raw_digest(report_date: str, items: list[NewsItem]) -> str:
+def build_raw_digest(
+    report_date: str,
+    items: list[NewsItem],
+    *,
+    report_profile: str = "daily_cn_ai",
+    lookback_hours: int = 30,
+) -> str:
     """Fallback digest generator for --no-llm dry-runs."""
     grouped: dict[str, list[NewsItem]] = defaultdict(list)
     for item in items:
@@ -477,21 +573,34 @@ def build_raw_digest(report_date: str, items: list[NewsItem]) -> str:
         "model_market": "国产大模型资本与市场反馈",
         "global_chip": "海外视角：国产芯片",
         "global_model": "海外视角：国产大模型",
+        "klx_core": "昆仑芯综合动态",
+        "klx_product_cluster": "昆仑芯产品与算力集群",
+        "klx_software_oss": "昆仑芯软件栈与适配",
+        "klx_business_bid": "昆仑芯招投标与商业合作",
+        "klx_capital_org": "昆仑芯资本、活动与团队动态",
+        "klx_global_en": "海外媒体昆仑芯报道",
         "oss_release": "开源仓库最新 Release",
+        "oss_activity": "GitHub 开源社区 PR / Issue / 仓库动态",
         "media_rss": "行业媒体动态",
         "community_feedback": "社区讨论与反馈",
         "web_search": "全网检索补充",
     }
 
+    if report_profile == "kunlunxin_weekly":
+        period = f"{_compute_start_date(report_date, lookback_hours)} ～ {report_date}"
+        heading = f"# 昆仑芯每周情报周报（{period}）"
+    else:
+        heading = f"# 国产芯片与大模型当日情报日报（{report_date}）"
+
     lines = [
-        f"# 国产芯片与大模型当日情报日报（{report_date}）",
+        heading,
         "",
         f"> 注：当前为 `--no-llm` 原始聚合模式，共收录去重后资讯 **{len(items)}** 条。",
         "",
     ]
 
     if not items:
-        lines.append("当日未抓取到新的公开资讯。")
+        lines.append("当期未抓取到新的公开资讯。")
         return "\n".join(lines)
 
     for cat, cat_items in grouped.items():
@@ -509,9 +618,38 @@ def summarize_report(
     recent_headlines: list[str],
     *,
     no_llm: bool = False,
+    report_profile: str = "daily_cn_ai",
+    lookback_hours: int = 30,
 ) -> tuple[str, str]:
     if no_llm:
-        return build_raw_digest(report_date, items), "raw-digest"
+        return (
+            build_raw_digest(
+                report_date,
+                items,
+                report_profile=report_profile,
+                lookback_hours=lookback_hours,
+            ),
+            "raw-digest",
+        )
+
+    is_klx_weekly = report_profile == "kunlunxin_weekly"
+    sys_prompt = KUNLUNXIN_WEEKLY_SYSTEM_PROMPT if is_klx_weekly else SYSTEM_PROMPT
+
+    def _make_prompt(live_search: bool) -> str:
+        if is_klx_weekly:
+            return build_kunlunxin_weekly_prompt(
+                report_date,
+                lookback_hours,
+                items,
+                recent_headlines,
+                gemini_live_search=live_search,
+            )
+        return build_user_prompt(
+            report_date,
+            items,
+            recent_headlines,
+            gemini_live_search=live_search,
+        )
 
     provider = resolve_provider()
     if provider == "gemini":
@@ -524,15 +662,15 @@ def summarize_report(
             "false",
             "no",
         }
-        user_prompt = build_user_prompt(
-            report_date,
-            items,
-            recent_headlines,
-            gemini_live_search=enable_search,
+        user_prompt = _make_prompt(enable_search)
+        logger.info(
+            "Generating report via Gemini (profile=%s, model=%s, search=%s)",
+            report_profile,
+            model,
+            enable_search,
         )
-        logger.info("Generating report via Gemini (model=%s, search=%s)", model, enable_search)
         report, used_model = call_gemini(
-            SYSTEM_PROMPT,
+            sys_prompt,
             user_prompt,
             api_key=api_key,
             model=model,
@@ -545,14 +683,9 @@ def summarize_report(
         raise RuntimeError("LLM_PROVIDER=openai 但未设置 OPENAI_API_KEY。")
     base_url = os.environ.get("OPENAI_BASE_URL", "").strip()
     model = os.environ.get("OPENAI_MODEL", "").strip()
-    user_prompt = build_user_prompt(
-        report_date,
-        items,
-        recent_headlines,
-        gemini_live_search=False,
-    )
+    user_prompt = _make_prompt(False)
     report = call_openai_compatible(
-        SYSTEM_PROMPT,
+        sys_prompt,
         user_prompt,
         api_key=api_key,
         base_url=base_url,

@@ -185,6 +185,7 @@ def build_card_payload(
     report_url: str = "",
     secret: str = "",
     timestamp: str | None = None,
+    header_template: str = "blue",
 ) -> dict[str, Any]:
     elements: list[dict[str, Any]] = [
         {
@@ -219,7 +220,7 @@ def build_card_payload(
                     "tag": "plain_text",
                     "content": subtitle,
                 },
-                "template": "blue",
+                "template": header_template or "blue",
             },
             "body": {
                 "elements": elements,
@@ -245,20 +246,29 @@ def send_report_to_feishu(
     secret: str = "",
     keyword: str = "",
     max_chunk_bytes: int = DEFAULT_MAX_CHUNK_BYTES,
+    title_prefix: str = "",
+    subtitle_text: str = "",
+    header_template: str = "blue",
 ) -> list[dict[str, Any]]:
     if not webhook_url:
         raise RuntimeError("未配置 FEISHU_WEBHOOK_URL，无法推送至飞书群机器人。")
 
     chunks = split_markdown_for_cards(markdown_report, max_bytes=max_chunk_bytes)
     total = len(chunks)
-    base_title = f"国产芯片与大模型每日情报日报（{report_date}）"
+    resolved_prefix = title_prefix.strip() or "国产芯片与大模型每日情报日报"
+    base_title = f"{resolved_prefix}（{report_date}）"
     if keyword and keyword not in base_title:
         base_title = f"[{keyword}] {base_title}"
+
+    resolved_subtitle = (
+        subtitle_text.strip()
+        or "覆盖技术发布 · 开源适配 · 市场反馈 · 上市进程 · 外部动态"
+    )
 
     responses: list[dict[str, Any]] = []
     for idx, chunk in enumerate(chunks, start=1):
         title = base_title if total == 1 else f"{base_title} ({idx}/{total})"
-        subtitle_parts = ["覆盖技术发布 · 开源适配 · 市场反馈 · 上市进程 · 外部动态"]
+        subtitle_parts = [resolved_subtitle]
         if model_tag:
             subtitle_parts.append(f"引擎: {model_tag}")
         subtitle = " | ".join(subtitle_parts)
@@ -269,6 +279,7 @@ def send_report_to_feishu(
             markdown_body=chunk,
             report_url=report_url if idx == total else "",
             secret=secret,
+            header_template=header_template,
         )
 
         data = http_post_json(webhook_url, payload, timeout=20)
@@ -291,6 +302,9 @@ def send_report_to_feishu_targets(
     model_tag: str = "",
     report_url: str = "",
     max_chunk_bytes: int = DEFAULT_MAX_CHUNK_BYTES,
+    title_prefix: str = "",
+    subtitle_text: str = "",
+    header_template: str = "blue",
 ) -> dict[str, list[dict[str, Any]]]:
     """Send the daily report to multiple Feishu group webhooks with fault isolation."""
     if not targets:
@@ -319,6 +333,9 @@ def send_report_to_feishu_targets(
                 secret=target.secret,
                 keyword=target.keyword,
                 max_chunk_bytes=max_chunk_bytes,
+                title_prefix=title_prefix,
+                subtitle_text=subtitle_text,
+                header_template=header_template,
             )
         except Exception as exc:
             err_msg = f"{target.name} ({mask_webhook_url(target.webhook_url)}): {exc}"

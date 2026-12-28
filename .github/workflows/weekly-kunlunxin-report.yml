@@ -1,0 +1,125 @@
+name: Weekly Kunlunxin Intelligence Report
+
+on:
+  schedule:
+    # 主定时：每周一 UTC 08:56 = 北京时间每周一 16:56（运行约 3 分钟后于 17:00 左右送达）
+    - cron: '56 8 * * 1'
+    # 兜底定时：每周一 UTC 09:22 = 北京时间每周一 17:22（若已生成并归档当周报告则自动跳过）
+    - cron: '22 9 * * 1'
+  workflow_dispatch:
+    inputs:
+      date:
+        description: '周报截止日期 YYYY-MM-DD（留空则自动使用当天北京时间）'
+        required: false
+        default: ''
+      lookback_hours:
+        description: '资讯回溯小时数（默认 174 小时，覆盖完整过去 7 天）'
+        required: false
+        default: '174'
+      dry_run:
+        description: '仅生成报告，不推送飞书（true / false）'
+        required: false
+        default: 'false'
+      skip_if_exists:
+        description: '若当期周报已归档则跳过（外部定时触发器建议传 true，手动重跑保持 false）'
+        required: false
+        default: 'false'
+
+permissions:
+  contents: write
+
+concurrency:
+  group: weekly-kunlunxin-report
+  cancel-in-progress: false
+
+jobs:
+  generate-and-send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Generate weekly Kunlunxin report and push to Feishu
+        env:
+          LLM_PROVIDER: ${{ vars.LLM_PROVIDER || 'auto' }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GEMINI_MODEL: ${{ vars.GEMINI_MODEL || 'auto' }}
+          GEMINI_ENABLE_SEARCH: ${{ vars.GEMINI_ENABLE_SEARCH || 'true' }}
+          OPENAI_API_KEY: ${{ secrets.OPENAI_API_KEY }}
+          OPENAI_BASE_URL: ${{ vars.OPENAI_BASE_URL || secrets.OPENAI_BASE_URL || '' }}
+          OPENAI_MODEL: ${{ vars.OPENAI_MODEL || '' }}
+          TAVILY_API_KEY: ${{ secrets.TAVILY_API_KEY }}
+          BOCHA_API_KEY: ${{ secrets.BOCHA_API_KEY }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_SECRET: ${{ secrets.FEISHU_WEBHOOK_SECRET }}
+          FEISHU_KEYWORD: ${{ vars.FEISHU_KEYWORD || '' }}
+          FEISHU_WEBHOOK_URL_2: ${{ secrets.FEISHU_WEBHOOK_URL_2 }}
+          FEISHU_WEBHOOK_SECRET_2: ${{ secrets.FEISHU_WEBHOOK_SECRET_2 }}
+          FEISHU_KEYWORD_2: ${{ vars.FEISHU_KEYWORD_2 || '' }}
+          FEISHU_WEBHOOK_URL_3: ${{ secrets.FEISHU_WEBHOOK_URL_3 }}
+          FEISHU_WEBHOOK_SECRET_3: ${{ secrets.FEISHU_WEBHOOK_SECRET_3 }}
+          FEISHU_KEYWORD_3: ${{ vars.FEISHU_KEYWORD_3 || '' }}
+          FEISHU_WEBHOOK_URLS: ${{ secrets.FEISHU_WEBHOOK_URLS }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
+          GITHUB_REF_NAME: ${{ github.ref_name }}
+        run: |
+          ARGS="--config config/kunlunxin_weekly.json --reports-dir reports/kunlunxin-weekly --lookback-hours ${{ inputs.lookback_hours || '174' }}"
+          if [ -n "${{ inputs.date }}" ]; then
+            ARGS="$ARGS --date ${{ inputs.date }}"
+          fi
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            ARGS="$ARGS --dry-run"
+          fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then
+            # 仅允许在北京时间 16:00~21:59 之间响应内置 schedule，杜绝延迟到深夜/凌晨误推
+            ARGS="$ARGS --skip-if-exists --allowed-hours 16-21"
+          elif [ "${{ inputs.skip_if_exists }}" = "true" ]; then
+            ARGS="$ARGS --skip-if-exists"
+          fi
+          python -m src.main $ARGS
+
+      - name: Publish report to GitHub Step Summary
+        if: always()
+        run: |
+          TARGET_DATE="${{ inputs.date }}"
+          if [ -z "$TARGET_DATE" ]; then
+            TARGET_DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+          fi
+          REPORT_FILE="reports/kunlunxin-weekly/${TARGET_DATE}.md"
+          if [ -f "$REPORT_FILE" ]; then
+            cat "$REPORT_FILE" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Upload report artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: weekly-kunlunxin-report-${{ github.run_id }}
+          path: reports/kunlunxin-weekly/*.md
+          if-no-files-found: ignore
+          retention-days: 90
+
+      - name: Commit archived weekly report for history & deduplication
+        if: ${{ inputs.dry_run != 'true' }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add reports/kunlunxin-weekly/
+          if git diff --cached --quiet; then
+            echo "No new weekly report changes to commit."
+          else
+            REPORT_DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
+            git commit -m "chore(report): add weekly Kunlunxin report (${REPORT_DATE})"
+            git pull --rebase origin main
+            git push
+          fi

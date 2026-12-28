@@ -124,5 +124,6 @@ jobs:
           else
             REPORT_DATE=$(TZ=Asia/Shanghai date +%Y-%m-%d)
             git commit -m "chore(report): add daily CN AI chips & models report (${REPORT_DATE})"
+            git pull --rebase origin main
             git push
           fi

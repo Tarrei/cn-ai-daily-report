@@ -1,0 +1,114 @@
+{
+  "report_profile": "kunlunxin_weekly",
+  "timezone": "Asia/Shanghai",
+  "default_lookback_hours": 174,
+  "max_items_for_llm": 100,
+  "card_title_prefix": "昆仑芯每周情报周报",
+  "card_subtitle": "近一周全维度动态 · 产品集群 · 开源软件栈 · 商业中标 · 资本与声量",
+  "card_header_template": "indigo",
+  "google_news_queries": [
+    {
+      "category": "klx_core",
+      "label": "昆仑芯全量中文动态",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(\"昆仑芯\" OR \"Kunlunxin\" OR \"百度昆仑\" OR \"昆仑芯片\") when:8d",
+      "limit": 25
+    },
+    {
+      "category": "klx_product_cluster",
+      "label": "昆仑芯产品与万卡集群",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(\"昆仑芯\" OR \"Kunlunxin\" OR \"百度百舸\") (P800 OR R200 OR R300 OR K200 OR XPU OR 万卡 OR 三万卡 OR 超节点 OR 点亮 OR 集群 OR 算力 OR 推理 OR 训练) when:8d",
+      "limit": 20
+    },
+    {
+      "category": "klx_software_oss",
+      "label": "昆仑芯软件栈与大模型适配",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(\"昆仑芯\" OR \"Kunlunxin\") (开源 OR 适配 OR vLLM OR SGLang OR 飞桨 OR Paddle OR PyTorch OR Triton OR FlagOpen OR DeepSeek OR 文心 OR Qwen) when:8d",
+      "limit": 18
+    },
+    {
+      "category": "klx_business_bid",
+      "label": "昆仑芯招投标与商业合作",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(\"昆仑芯\" OR \"昆仑芯科技\") (中标 OR 集采 OR 采购 OR 招标 OR 签约 OR 战略合作 OR 落地 OR 智算中心 OR 运营商 OR 移动 OR 电信 OR 联通 OR 银行) when:8d",
+      "limit": 20
+    },
+    {
+      "category": "klx_capital_org",
+      "label": "昆仑芯资本、活动与团队动态",
+      "hl": "zh-CN",
+      "gl": "CN",
+      "ceid": "CN:zh-Hans",
+      "query": "(\"昆仑芯\" OR \"昆仑芯科技\" OR \"欧阳剑\") (融资 OR 估值 OR IPO OR 上市 OR 股东 OR 工商 OR 演讲 OR 大会 OR 获奖 OR 招聘 OR 专访) when:8d",
+      "limit": 18
+    },
+    {
+      "category": "klx_global_en",
+      "label": "Kunlunxin Overseas Coverage",
+      "hl": "en-US",
+      "gl": "US",
+      "ceid": "US:en",
+      "query": "(\"Kunlunxin\" OR \"Baidu Kunlun\" OR \"Kunlun AI chip\" OR \"Kunlun P800\") when:8d",
+      "limit": 15
+    }
+  ],
+  "rss_feeds": [
+    {
+      "name": "36氪",
+      "url": "https://36kr.com/feed",
+      "category": "media_rss",
+      "limit": 30
+    },
+    {
+      "name": "虎嗅",
+      "url": "https://www.huxiu.com/rss/0.xml",
+      "category": "media_rss",
+      "limit": 30
+    }
+  ],
+  "relevance_keywords": [
+    "昆仑芯",
+    "Kunlunxin",
+    "百度昆仑",
+    "昆仑P800",
+    "P800",
+    "欧阳剑",
+    "百舸"
+  ],
+  "github_repos": [
+    "PaddlePaddle/Paddle",
+    "PaddlePaddle/FastDeploy",
+    "vllm-project/vllm",
+    "sgl-project/sglang"
+  ],
+  "github_orgs": [
+    "Kunlunxin"
+  ],
+  "github_search_queries": [
+    {
+      "label": "GitHub 全站昆仑芯相关 PR/Issue",
+      "query": "\"kunlunxin\" OR \"昆仑芯\"",
+      "limit": 20
+    },
+    {
+      "label": "主流推理训练框架 XPU/Kunlunxin 动态",
+      "query": "(repo:vllm-project/vllm OR repo:sgl-project/sglang OR org:FlagOpen OR org:PaddlePaddle) (\"kunlunxin\" OR \"kunlun\" OR \"xpu_kunlun\")",
+      "limit": 15
+    }
+  ],
+  "web_search_queries": [
+    "昆仑芯 Kunlunxin 最近一周 最新消息 中标 合作 技术 开源 融资",
+    "昆仑芯 P800 集群 适配 vLLM SGLang DeepSeek 最新进展",
+    "Kunlunxin Baidu AI chip news this week"
+  ]
+}

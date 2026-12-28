@@ -313,6 +313,113 @@ def collect_github_releases(
     return collected
 
 
+def collect_github_org_activity(
+    orgs: list[str],
+    cutoff_utc: datetime,
+    github_token: str = "",
+) -> list[NewsItem]:
+    if not orgs:
+        return []
+    collected: list[NewsItem] = []
+    headers = {"Accept": "application/vnd.github+json"}
+    if github_token:
+        headers["Authorization"] = f"Bearer {github_token}"
+
+    for org in orgs:
+        org = org.strip()
+        if not org:
+            continue
+        url = f"https://api.github.com/orgs/{org}/repos?sort=pushed&per_page=25"
+        try:
+            repos = http_get_json(url, headers=headers, timeout=15)
+            if not isinstance(repos, list):
+                continue
+            count = 0
+            for repo in repos:
+                pushed_dt = parse_datetime(repo.get("pushed_at") or repo.get("updated_at") or "")
+                if cutoff_utc and pushed_dt and pushed_dt < cutoff_utc:
+                    continue
+                full_name = repo.get("full_name") or ""
+                html_url = repo.get("html_url") or ""
+                desc = clean_html(repo.get("description") or "")[:280]
+                if not full_name or not html_url:
+                    continue
+                collected.append(
+                    NewsItem(
+                        title=f"[GitHub Repo Update] {full_name}",
+                        url=html_url,
+                        source=f"GitHub/{org}",
+                        published_at=pushed_dt.isoformat() if pushed_dt else "",
+                        category="oss_activity",
+                        snippet=desc,
+                        origin=f"github_org:{org}",
+                    )
+                )
+                count += 1
+            if count:
+                logger.info("GitHub Org [%s]: %d active repos", org, count)
+        except Exception as exc:
+            logger.warning("GitHub org [%s] activity check failed: %s", org, exc)
+    return collected
+
+
+def collect_github_search_issues(
+    search_configs: list[dict[str, Any]],
+    cutoff_utc: datetime,
+    github_token: str = "",
+) -> list[NewsItem]:
+    if not search_configs:
+        return []
+    collected: list[NewsItem] = []
+    headers = {"Accept": "application/vnd.github+json"}
+    if github_token:
+        headers["Authorization"] = f"Bearer {github_token}"
+    cutoff_date = cutoff_utc.strftime("%Y-%m-%d")
+
+    for cfg in search_configs:
+        raw_q = (cfg.get("query") or "").strip()
+        if not raw_q:
+            continue
+        label = cfg.get("label", "github_search")
+        limit = min(int(cfg.get("limit", 15)), 30)
+        full_q = f"{raw_q} updated:>={cutoff_date}"
+        params = urlencode(
+            {"q": full_q, "sort": "updated", "order": "desc", "per_page": limit}
+        )
+        url = f"https://api.github.com/search/issues?{params}"
+        try:
+            data = http_get_json(url, headers=headers, timeout=18)
+            entries = data.get("items") or []
+            for entry in entries[:limit]:
+                updated_dt = parse_datetime(entry.get("updated_at") or entry.get("created_at") or "")
+                if cutoff_utc and updated_dt and updated_dt < cutoff_utc:
+                    continue
+                html_url = entry.get("html_url") or ""
+                title = clean_html(entry.get("title") or "")
+                if not html_url or not title:
+                    continue
+                kind = "PR" if "pull_request" in entry else "Issue"
+                repo_api = entry.get("repository_url") or ""
+                repo_name = "/".join(repo_api.rstrip("/").split("/")[-2:]) if repo_api else "GitHub"
+                state = entry.get("state") or ""
+                body = clean_html(entry.get("body") or "")[:260]
+                collected.append(
+                    NewsItem(
+                        title=f"[GitHub {kind} · {state}] {repo_name}: {title}",
+                        url=html_url,
+                        source=f"GitHub/{repo_name}",
+                        published_at=updated_dt.isoformat() if updated_dt else "",
+                        category="oss_activity",
+                        snippet=body,
+                        origin=f"github_search:{label}",
+                    )
+                )
+            logger.info("GitHub Search [%s]: %d items", label, len(entries[:limit]))
+        except Exception as exc:
+            logger.warning("GitHub search [%s] failed: %s", label, exc)
+    return collected
+
+
 def collect_tavily(queries: list[str], api_key: str) -> list[NewsItem]:
     if not api_key or not queries:
         return []
@@ -493,11 +600,26 @@ def collect_all_news(
             cutoff_utc,
         )
     )
+    gh_token = os.environ.get("GITHUB_TOKEN", "").strip()
     raw_items.extend(
         collect_github_releases(
             config.get("github_repos", []),
             cutoff_utc,
-            github_token=os.environ.get("GITHUB_TOKEN", "").strip(),
+            github_token=gh_token,
+        )
+    )
+    raw_items.extend(
+        collect_github_org_activity(
+            config.get("github_orgs", []),
+            cutoff_utc,
+            github_token=gh_token,
+        )
+    )
+    raw_items.extend(
+        collect_github_search_issues(
+            config.get("github_search_queries", []),
+            cutoff_utc,
+            github_token=gh_token,
         )
     )
 

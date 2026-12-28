@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 from src.collector import (
     NewsItem,
+    collect_github_search_issues,
     deduplicate_and_balance,
     load_recent_history,
     normalize_url,
@@ -27,8 +28,9 @@ from src.feishu import (
     split_markdown_for_cards,
 )
 from src.http_client import HttpRequestError
-from src.main import is_within_allowed_hours, main as run_cli
+from src.main import build_github_report_url, is_within_allowed_hours, main as run_cli
 from src.summarizer import (
+    build_kunlunxin_weekly_prompt,
     build_raw_digest,
     call_gemini,
     infer_openai_model,
@@ -414,6 +416,49 @@ class MainCliTests(unittest.TestCase):
                 self.assertEqual(rc, 0)
                 mock_collect.assert_not_called()
                 self.assertFalse((reports_dir / "2026-12-24.md").exists())
+
+    def test_kunlunxin_weekly_profile_and_nested_report_url(self) -> None:
+        with patch.dict(
+            os.environ,
+            {"GITHUB_REPOSITORY": "Tarrei/cn-ai-daily-report", "GITHUB_REF_NAME": "main"},
+            clear=False,
+        ):
+            url = build_github_report_url(Path("reports/kunlunxin-weekly/2026-12-28.md"))
+            self.assertEqual(
+                url,
+                "https://github.com/Tarrei/cn-ai-daily-report/blob/main/reports/kunlunxin-weekly/2026-12-28.md",
+            )
+
+        prompt = build_kunlunxin_weekly_prompt(
+            "2026-12-28",
+            174,
+            [NewsItem("昆仑芯 P800 新进展", "https://example.com/klx", "财联社", "", "klx_core")],
+            [],
+            gemini_live_search=True,
+        )
+        self.assertIn("2026-12-21 ～ 2026-12-28", prompt)
+        self.assertIn("昆仑芯每周情报周报", prompt)
+
+        fake_gh_search = {
+            "items": [
+                {
+                    "title": "[XPU] Add Kunlunxin P800 support",
+                    "html_url": "https://github.com/vllm-project/vllm/pull/99999",
+                    "updated_at": "2026-12-27T10:00:00Z",
+                    "state": "open",
+                    "pull_request": {},
+                    "repository_url": "https://api.github.com/repos/vllm-project/vllm",
+                    "body": "Kunlunxin backend adaptation",
+                }
+            ]
+        }
+        with patch("src.collector.http_get_json", return_value=fake_gh_search):
+            found = collect_github_search_issues(
+                [{"label": "klx", "query": "kunlunxin", "limit": 5}],
+                datetime(2026, 12, 21, 0, 0, tzinfo=timezone.utc),
+            )
+            self.assertEqual(len(found), 1)
+            self.assertIn("vllm-project/vllm", found[0].title)
 
 
 if __name__ == "__main__":

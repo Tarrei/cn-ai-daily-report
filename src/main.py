@@ -93,12 +93,13 @@ def is_within_allowed_hours(hour: int, spec: str) -> bool:
     return hour >= start_h or hour <= end_h
 
 
-def build_github_report_url(report_date: str) -> str:
+def build_github_report_url(output_path: Path) -> str:
     repo = os.environ.get("GITHUB_REPOSITORY", "").strip()
     ref = os.environ.get("GITHUB_REF_NAME", "main").strip() or "main"
     if not repo:
         return ""
-    return f"https://github.com/{repo}/blob/{ref}/reports/{report_date}.md"
+    rel_path = output_path.as_posix().lstrip("./")
+    return f"https://github.com/{repo}/blob/{ref}/{rel_path}"
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -139,14 +140,20 @@ def main(argv: list[str] | None = None) -> int:
         )
         return 0
 
+    report_profile = (config.get("report_profile") or "daily_cn_ai").strip()
+    history_count = int(
+        config.get("history_dedup_count", 2 if report_profile == "kunlunxin_weekly" else 3)
+    )
+
     logger.info(
-        "Starting report run: date=%s, timezone=%s, lookback_hours=%d",
+        "Starting report run: profile=%s, date=%s, timezone=%s, lookback_hours=%d",
+        report_profile,
         report_date,
         tz_name,
         lookback_hours,
     )
 
-    seen_urls, recent_headlines = load_recent_history(reports_dir, report_date, days=3)
+    seen_urls, recent_headlines = load_recent_history(reports_dir, report_date, days=history_count)
     logger.info(
         "Loaded history deduplication state: %d seen URLs, %d recent headlines",
         len(seen_urls),
@@ -165,6 +172,8 @@ def main(argv: list[str] | None = None) -> int:
         items,
         recent_headlines,
         no_llm=args.no_llm,
+        report_profile=report_profile,
+        lookback_hours=lookback_hours,
     )
 
     output_path.write_text(markdown_report + "\n", encoding="utf-8")
@@ -179,7 +188,7 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     targets = resolve_feishu_targets()
-    report_url = build_github_report_url(report_date)
+    report_url = build_github_report_url(output_path)
 
     send_report_to_feishu_targets(
         targets=targets,
@@ -187,6 +196,9 @@ def main(argv: list[str] | None = None) -> int:
         markdown_report=markdown_report,
         model_tag=model_tag,
         report_url=report_url,
+        title_prefix=config.get("card_title_prefix", ""),
+        subtitle_text=config.get("card_subtitle", ""),
+        header_template=config.get("card_header_template", "blue"),
     )
     logger.info("Daily report delivered to %d Feishu webhook(s) successfully.", len(targets))
     return 0
