@@ -1,6 +1,6 @@
 /**
  * Google Apps Script（同时准点调度两条 GitHub Actions 工作流）：
- * 1. 每天早上 11:15 左右送达：国产芯片与大模型每日情报日报（daily-cn-ai-report.yml，11:12~11:30 窗口触发）
+ * 1. 每天早上 10:15 左右送达：国产芯片与大模型每日情报日报（daily-cn-ai-report.yml，10:12~10:30 窗口触发）
  * 2. 每周一下午 17:00 左右送达：昆仑芯每周情报周报（weekly-kunlunxin-report.yml，周一 16:56~17:15 窗口触发）
  *
  * 触发器设置：时间驱动 -> 分钟定时器 -> 每 5 分钟，运行函数：triggerDailyReport
@@ -43,7 +43,7 @@ function triggerDailyReport() {
   // ISO 星期：1 = 周一 ... 7 = 周日
   const isoDay = Utilities.formatDate(now, "Asia/Shanghai", "u");
 
-  const inDailyWindow = hm >= "11:12" && hm <= "11:30";
+  const inDailyWindow = hm >= "10:12" && hm <= "10:30";
   const inWeeklyKlxWindow = isoDay === "1" && hm >= "16:56" && hm <= "17:15";
 
   if (!inDailyWindow && !inWeeklyKlxWindow) {
@@ -56,7 +56,7 @@ function triggerDailyReport() {
     throw new Error("请先在项目设置 -> 脚本属性中配置 GITHUB_PAT");
   }
 
-  // 1. 每日 11:15 全行业日报
+  // 1. 每日 10:15 全行业日报
   if (inDailyWindow && props.getProperty("LAST_DISPATCH_DATE") !== dateStr) {
     dispatchGithubWorkflow_(token, "daily-cn-ai-report.yml");
     props.setProperty("LAST_DISPATCH_DATE", dateStr);

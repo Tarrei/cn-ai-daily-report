@@ -2,7 +2,7 @@
 
 基于 GitHub Actions 的自动化行业情报系统，内置两条独立工作流：
 
-1. **《国产芯片与大模型每日情报日报》**（`daily-cn-ai-report.yml`）：每天北京时间 **11:12** 触发（运行约 3 分钟，**11:15 左右送达**），归档至 `reports/YYYY-MM-DD.md`。
+1. **《国产芯片与大模型每日情报日报》**（`daily-cn-ai-report.yml`）：每天北京时间 **10:12** 触发（运行约 3 分钟，**10:15 左右送达**），归档至 `reports/YYYY-MM-DD.md`。
 2. **《昆仑芯每周情报周报》**（`weekly-kunlunxin-report.yml`）：**每周一**北京时间 **16:56** 触发（运行约 3 分钟，**17:00 左右送达**），全维度汇总过去 7 天昆仑芯在硬件集群、软件栈与开源 PR/Issue、商业招投标、资本与市场声量等方面的全部动态，归档至 `reports/kunlunxin-weekly/YYYY-MM-DD.md`。
 
 ## 核心特性
@@ -77,9 +77,9 @@ git push -u origin main
 
 ---
 
-## 准点 11:15 触发方案（彻底绕开 GitHub `schedule` 队列延迟）
+## 准点 10:15 触发方案（彻底绕开 GitHub `schedule` 队列延迟）
 
-GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时（工作流已内置 `--allowed-hours 10-15` 时段守卫，杜绝延迟到深夜/凌晨 0 点误推）。推荐使用外部免费云定时在 **北京时间 11:12** 调用零延迟的 `workflow_dispatch` 接口（运行约 3 分钟，**11:15 左右准时送达飞书**）：
+GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时（工作流已内置 `--allowed-hours 9-14` 时段守卫，杜绝延迟到深夜/凌晨 0 点误推）。推荐使用外部免费云定时在 **北京时间 10:12** 调用零延迟的 `workflow_dispatch` 接口（运行约 3 分钟，**10:15 左右准时送达飞书**）：
 
 ### 1. 生成最小权限 GitHub Fine-Grained PAT（30 秒）
 1. 打开 https://github.com/settings/personal-access-tokens/new
@@ -91,7 +91,7 @@ GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时
 - **方式 A：cron-job.org（纯网页配置，最省事）**
   1. 登录 https://console.cron-job.org → **Create Cronjob**
   2. **URL**：`https://api.github.com/repos/Tarrei/cn-ai-daily-report/actions/workflows/daily-cn-ai-report.yml/dispatches`
-  3. **Execution schedule**：时区选 `Asia/Shanghai`，每天 **`11:12`**
+  3. **Execution schedule**：时区选 `Asia/Shanghai`，每天 **`10:12`**
   4. 切到 **Advanced** 页签：
      - **Request method**：`POST`
      - **Headers** 添加 4 项：
@@ -103,7 +103,7 @@ GitHub 自带的 `on: schedule` 定时队列在高负载时可能延迟数小时
   5. 点击 **TEST RUN** 返回 `204 No Content` 即代表配置成功，保存即可。
 
 - **方式 B：Cloudflare Workers Cron（仓库已附带现成代码）**
-  - 代码位于 `triggers/cloudflare-worker/`（已配好 `12 3 * * *` 与 `25 3 * * *` 双幂等触发），配置 Worker Secret `GITHUB_PAT` 部署即可。
+  - 代码位于 `triggers/cloudflare-worker/`（已配好 `12 2 * * *` 与 `25 2 * * *` 双幂等触发），配置 Worker Secret `GITHUB_PAT` 部署即可。
 
 - **方式 C：Google Apps Script / 常开服务器 crontab**
   - 现成脚本见 `triggers/google-apps-script.js` 与 `triggers/dispatch.sh`。
