@@ -3,6 +3,8 @@ from __future__ import annotations
 import logging
 import os
 import re
+import socket
+import urllib.error
 from collections import defaultdict
 from datetime import datetime, timedelta
 from typing import Any
@@ -265,16 +267,16 @@ def score_gemini_model(entry: dict[str, Any]) -> tuple[float, str]:
     score = version * 100.0
     reasons = [f"v{version:g}"]
 
-    # Tier preference for daily multi-source news synthesis
+    # Tier preference for daily multi-source news synthesis (fast frontier > fast efficient > heavy slow)
     if "neon" in lower:
         score += 35.0
         reasons.append("tier:neon")
-    elif "carbon" in lower:
-        score += 32.0
-        reasons.append("tier:carbon")
     elif "hydrogen" in lower:
-        score += 28.0
+        score += 31.0
         reasons.append("tier:hydrogen")
+    elif "carbon" in lower:
+        score += 29.0
+        reasons.append("tier:carbon")
     elif "pro" in lower:
         score += 26.0
         reasons.append("tier:pro")
@@ -440,7 +442,7 @@ def call_gemini(
         }
         if with_search:
             payload["tools"] = [{"google_search": {}}]
-        return http_post_json(url, payload, headers=headers, timeout=180)
+        return http_post_json(url, payload, headers=headers, timeout=240)
 
     def _try_model(target_model: str) -> dict[str, Any]:
         try:
@@ -466,8 +468,8 @@ def call_gemini(
             used_model = candidate
             break
         except HttpRequestError as exc:
-            # Automatically fall back to next ranked model on unavailable/unentitled/rate-limited models
-            if exc.status_code in {403, 404, 429}:
+            # Automatically fall back to next ranked model on unavailable/rate-limited/server-error models
+            if exc.status_code in {403, 404, 429, 500, 502, 503, 504}:
                 last_err = exc
                 logger.warning(
                     "Gemini model %s failed with HTTP %d, switching to next ranked model: %s",
@@ -477,6 +479,14 @@ def call_gemini(
                 )
                 continue
             raise
+        except (TimeoutError, socket.timeout, urllib.error.URLError) as exc:
+            last_err = exc
+            logger.warning(
+                "Gemini model %s timed out or encountered network error, switching to next ranked model: %s",
+                candidate,
+                exc,
+            )
+            continue
 
     if data is None:
         if last_err is not None:

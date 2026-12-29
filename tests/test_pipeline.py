@@ -261,6 +261,18 @@ class SummarizerTests(unittest.TestCase):
             self.assertEqual(out, "# 报告\n成功")
             self.assertEqual(used_model, "gemini-4-hydrogen")
 
+        # Also verify TimeoutError triggers automatic fallback to next ranked model
+        with (
+            patch("src.summarizer.http_get_json", return_value=mock_models),
+            patch(
+                "src.summarizer.http_post_json",
+                side_effect=[TimeoutError("The read operation timed out"), good_data],
+            ),
+        ):
+            out, used_model = call_gemini("sys", "usr", api_key="k", model="auto", enable_search=True)
+            self.assertEqual(out, "# 报告\n成功")
+            self.assertEqual(used_model, "gemini-4-hydrogen")
+
     def test_build_raw_digest(self) -> None:
         items = [NewsItem("标题A", "https://example.com/a", "来源A", "", "chip_tech")]
         md = build_raw_digest("2026-12-21", items)
